@@ -3,42 +3,82 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 
 import { connectDB } from "@/lib/mongodb";
-import cloudinary from "@/lib/cloudinary";
-import { requireLibrarian } from "@/lib/requireLibrarian";
 import EResource from "@/models/EResource";
+import cloudinary from "@/lib/cloudinary";
+import { uploadToCloudinary } from "@/lib/uploadToCloudinary";
+
+import {
+  getAuthenticatedUser,
+  isLibrarian,
+} from "@/lib/eresource-auth";
 
 export const runtime = "nodejs";
+
+const MAX_FILE_SIZE = 25 * 1024 * 1024;
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
-const editableFields = [
-  "title",
-  "type",
-  "author",
-  "subject",
-  "department",
-  "description",
-  "publisher",
-  "publicationYear",
-  "isbn",
-  "volume",
-  "issue",
-  "status",
-] as const;
-
-export async function PATCH(
+// GET SINGLE RESOURCE
+export async function GET(
   request: NextRequest,
-  { params }: RouteContext,
+  { params }: RouteContext
 ) {
   try {
-    const user = await requireLibrarian();
+    await connectDB();
 
-    if (!user) {
+    const { id } = await params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
-        { success: false, message: "Unauthorized." },
-        { status: 401 },
+        { success: false, message: "Invalid resource ID." },
+        { status: 400 }
+      );
+    }
+
+    const resource = await EResource.findOne({
+      _id: id,
+      status: "published",
+    }).select("-cloudinaryPublicId");
+
+    if (!resource) {
+      return NextResponse.json(
+        { success: false, message: "Resource not found." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      resource,
+    });
+  } catch (error) {
+    console.error("GET SINGLE RESOURCE ERROR:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Failed to retrieve resource." },
+      { status: 500 }
+    );
+  }
+}
+
+// UPDATE RESOURCE
+export async function PATCH(
+  request: NextRequest,
+  { params }: RouteContext
+) {
+  let newPublicId: string | null = null;
+
+  try {
+    await connectDB();
+
+    const user = await getAuthenticatedUser(request);
+
+    if (!isLibrarian(user)) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized access." },
+        { status: 403 }
       );
     }
 
@@ -47,163 +87,194 @@ export async function PATCH(
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
         { success: false, message: "Invalid resource ID." },
-        { status: 400 },
+        { status: 400 }
       );
     }
 
-    const body: unknown = await request.json();
+    const resource = await EResource.findById(id);
 
-    if (
-      typeof body !== "object" ||
-      body === null ||
-      Array.isArray(body)
-    ) {
+    if (!resource) {
       return NextResponse.json(
-        { success: false, message: "Invalid request body." },
-        { status: 400 },
+        { success: false, message: "Resource not found." },
+        { status: 404 }
       );
     }
 
-    const input = body as Record<string, unknown>;
-    const update: Record<string, unknown> = {};
+    const formData = await request.formData();
 
-    for (const field of editableFields) {
-      if (input[field] !== undefined) {
-        update[field] = input[field];
+    const fields = [
+      "title",
+      "author",
+      "subject",
+      "department",
+      "description",
+      "publisher",
+      "isbn",
+      "volume",
+      "issue",
+    ] as const;
+
+    for (const field of fields) {
+      const value = formData.get(field);
+
+      if (typeof value === "string") {
+        resource[field] = value.trim();
       }
     }
 
-    if (
-      typeof update.title === "string" &&
-      update.title.trim().length > 0 &&
-      update.title.trim().length <= 200
-    ) {
-      update.title = update.title.trim();
-    } else if (update.title !== undefined) {
-      return NextResponse.json(
-        { success: false, message: "Invalid title." },
-        { status: 400 },
-      );
+    const type = formData.get("type");
+
+    if (type !== null) {
+      if (type !== "ebook" && type !== "journal") {
+        return NextResponse.json(
+          { success: false, message: "Invalid resource type." },
+          { status: 400 }
+        );
+      }
+
+      resource.type = type;
     }
 
-    if (
-      update.type !== undefined &&
-      !["ebook", "journal"].includes(String(update.type))
-    ) {
-      return NextResponse.json(
-        { success: false, message: "Invalid E-Resource type." },
-        { status: 400 },
-      );
+    const status = formData.get("status");
+
+    if (status !== null) {
+      if (status !== "draft" && status !== "published") {
+        return NextResponse.json(
+          { success: false, message: "Invalid resource status." },
+          { status: 400 }
+        );
+      }
+
+      resource.status = status;
     }
 
-    if (
-      update.status !== undefined &&
-      !["draft", "published"].includes(String(update.status))
-    ) {
-      return NextResponse.json(
-        { success: false, message: "Invalid status." },
-        { status: 400 },
-      );
-    }
+    const publicationYear = formData.get("publicationYear");
 
-    if (update.publicationYear !== undefined) {
-      const year = Number(update.publicationYear);
+    if (publicationYear !== null) {
+      const year = Number(publicationYear);
 
       if (
-        update.publicationYear === null ||
-        update.publicationYear === ""
-      ) {
-        update.publicationYear = undefined;
-      } else if (
         !Number.isInteger(year) ||
         year < 1000 ||
         year > 2100
       ) {
         return NextResponse.json(
           { success: false, message: "Invalid publication year." },
-          { status: 400 },
+          { status: 400 }
         );
-      } else {
-        update.publicationYear = year;
       }
+
+      resource.publicationYear = year;
     }
 
-    for (const [field, max] of [
-      ["author", 200],
-      ["subject", 120],
-      ["department", 120],
-      ["description", 3000],
-      ["publisher", 200],
-      ["isbn", 40],
-      ["volume", 40],
-      ["issue", 40],
-    ] as const) {
-      if (update[field] !== undefined) {
-        if (
-          typeof update[field] !== "string" ||
-          update[field].length > max
-        ) {
-          return NextResponse.json(
-            {
-              success: false,
-              message: `Invalid ${field}.`,
-            },
-            { status: 400 },
-          );
-        }
+    const keywordsValue = formData.get("keywords");
 
-        update[field] = (update[field] as string).trim();
-      }
+    if (typeof keywordsValue === "string") {
+      resource.keywords = keywordsValue
+        .split(",")
+        .map((keyword) => keyword.trim())
+        .filter(Boolean);
     }
 
-    await connectDB();
+    // OPTIONAL PDF REPLACEMENT
+    const file = formData.get("file");
 
-    const resource = await EResource.findByIdAndUpdate(
-      id,
-      { $set: update },
-      { new: true, runValidators: true },
-    );
+    if (file instanceof File && file.size > 0) {
+      if (
+        file.type !== "application/pdf" &&
+        !file.name.toLowerCase().endsWith(".pdf")
+      ) {
+        return NextResponse.json(
+          { success: false, message: "Only PDF files are allowed." },
+          { status: 400 }
+        );
+      }
 
-    if (!resource) {
-      return NextResponse.json(
-        { success: false, message: "E-Resource not found." },
-        { status: 404 },
+      if (file.size > MAX_FILE_SIZE) {
+        return NextResponse.json(
+          { success: false, message: "PDF cannot exceed 25MB." },
+          { status: 400 }
+        );
+      }
+
+      const buffer = Buffer.from(await file.arrayBuffer());
+
+      const upload = await uploadToCloudinary(
+        buffer,
+        "library-resources",
+        "raw"
       );
+
+      newPublicId = upload.public_id;
+
+      const oldPublicId = resource.cloudinaryPublicId;
+
+      resource.pdfUrl = upload.secure_url;
+      resource.cloudinaryPublicId = upload.public_id;
+      resource.originalFileName = file.name;
+      resource.fileSize = upload.bytes;
+
+      await resource.save();
+
+      // Delete old PDF only after successful database update.
+      try {
+        await cloudinary.uploader.destroy(oldPublicId, {
+          resource_type: "raw",
+        });
+      } catch (cleanupError) {
+        console.error("OLD PDF CLEANUP ERROR:", cleanupError);
+      }
+
+      newPublicId = null;
+
+      return NextResponse.json({
+        success: true,
+        message: "Resource and PDF updated successfully.",
+        resource,
+      });
     }
+
+    await resource.save();
 
     return NextResponse.json({
       success: true,
-      message: "E-Resource updated successfully.",
+      message: "Resource updated successfully.",
       resource,
     });
   } catch (error) {
-    if (error instanceof Error && error.message === "UNAUTHORIZED") {
-      return NextResponse.json(
-        { success: false, message: "Unauthorized." },
-        { status: 401 },
-      );
-    }
-
     console.error("UPDATE E-RESOURCE ERROR:", error);
 
+    if (newPublicId) {
+      try {
+        await cloudinary.uploader.destroy(newPublicId, {
+          resource_type: "raw",
+        });
+      } catch (cleanupError) {
+        console.error("NEW PDF CLEANUP ERROR:", cleanupError);
+      }
+    }
+
     return NextResponse.json(
-      { success: false, message: "Failed to update E-Resource." },
-      { status: 500 },
+      { success: false, message: "Failed to update resource." },
+      { status: 500 }
     );
   }
 }
 
+// DELETE RESOURCE
 export async function DELETE(
-  _request: NextRequest,
-  { params }: RouteContext,
+  request: NextRequest,
+  { params }: RouteContext
 ) {
   try {
-    const user = await requireLibrarian();
+    await connectDB();
 
-    if (!user) {
+    const user = await getAuthenticatedUser(request);
+
+    if (!isLibrarian(user)) {
       return NextResponse.json(
-        { success: false, message: "Unauthorized." },
-        { status: 401 },
+        { success: false, message: "Unauthorized access." },
+        { status: 403 }
       );
     }
 
@@ -212,45 +283,40 @@ export async function DELETE(
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
         { success: false, message: "Invalid resource ID." },
-        { status: 400 },
+        { status: 400 }
       );
     }
-
-    await connectDB();
 
     const resource = await EResource.findById(id);
 
     if (!resource) {
       return NextResponse.json(
-        { success: false, message: "E-Resource not found." },
-        { status: 404 },
+        { success: false, message: "Resource not found." },
+        { status: 404 }
       );
     }
 
+    // DELETE PDF FROM CLOUDINARY
     await cloudinary.uploader.destroy(
       resource.cloudinaryPublicId,
-      { resource_type: "raw" },
+      {
+        resource_type: "raw",
+        invalidate: true,
+      }
     );
 
-    await resource.deleteOne();
+    await EResource.findByIdAndDelete(id);
 
     return NextResponse.json({
       success: true,
-      message: "E-Resource deleted successfully.",
+      message: "Resource and PDF deleted successfully.",
     });
   } catch (error) {
-    if (error instanceof Error && error.message === "UNAUTHORIZED") {
-      return NextResponse.json(
-        { success: false, message: "Unauthorized." },
-        { status: 401 },
-      );
-    }
-
     console.error("DELETE E-RESOURCE ERROR:", error);
 
     return NextResponse.json(
-      { success: false, message: "Failed to delete E-Resource." },
-      { status: 500 },
+      { success: false, message: "Failed to delete resource." },
+      { status: 500 }
     );
   }
 }

@@ -7,11 +7,13 @@ import type {
 interface SearchResultsProps {
   resources: Resource[];
   loading: boolean;
+  isLoggedIn: boolean;
 }
 
 export default function SearchResults({
   resources,
   loading,
+  isLoggedIn,
 }: SearchResultsProps) {
   if (loading) {
     return (

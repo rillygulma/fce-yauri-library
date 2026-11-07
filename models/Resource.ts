@@ -1,218 +1,229 @@
+
 import mongoose, {
   Schema,
-  Document,
-  Model,
+  type Model,
+  type InferSchemaType,
 } from "mongoose";
 
 export type ResourceType =
   | "book"
+  | "ebook"
   | "journal"
   | "question-paper"
   | "project";
 
-export interface IResource
-  extends Document {
-  resourceType: ResourceType;
-
-  title?: string;
-  authors?: string[];
-  subject?: string;
-  callNumber?: string;
-  edition?: string;
-  publicationYear?: number;
-  publisher?: string;
-  isbn?: string;
-
-  totalCopies?: number;
-  availableCopies?: number;
-  borrowedCopies?: number;
-
-  volumeNumber?: string;
-  issn?: string;
-
-  courseCode?: string;
-  courseTitle?: string;
-  semester?: string;
-  session?: string;
-
-  college?: string;
-  department?: string;
-  graduationYear?: number;
-
-  coverImage?: string;
-  digitalFile?: string;
-
-  status:
-    | "available"
-    | "unavailable";
-
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-const ResourceSchema =
-  new Schema<IResource>(
-    {
-      resourceType: {
-        type: String,
-        enum: [
-          "book",
-          "journal",
-          "question-paper",
-          "project",
-        ],
-        required: true,
-        index: true,
-      },
-
-      title: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      authors: {
-        type: [String],
-        default: [],
-        index: true,
-      },
-
-      subject: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      callNumber: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      edition: {
-        type: String,
-        trim: true,
-      },
-
-      publicationYear: {
-        type: Number,
-      },
-
-      publisher: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      isbn: {
-        type: String,
-        trim: true,
-        unique: true,
-        sparse: true,
-        index: true,
-      },
-
-      totalCopies: {
-        type: Number,
-        default: 1,
-        min: 1,
-      },
-
-      availableCopies: {
-        type: Number,
-        default: 1,
-        min: 0,
-        index: true,
-      },
-
-      borrowedCopies: {
-        type: Number,
-        default: 0,
-        min: 0,
-      },
-
-      volumeNumber: {
-        type: String,
-        trim: true,
-      },
-
-      issn: {
-        type: String,
-        trim: true,
-        unique: true,
-        sparse: true,
-        index: true,
-      },
-
-      courseCode: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      courseTitle: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      semester: {
-        type: String,
-        trim: true,
-      },
-
-      session: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      college: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      department: {
-        type: String,
-        trim: true,
-        index: true,
-      },
-
-      graduationYear: {
-        type: Number,
-      },
-
-      coverImage: {
-        type: String,
-        trim: true,
-      },
-
-      digitalFile: {
-        type: String,
-        trim: true,
-      },
-
-      status: {
-        type: String,
-        enum: [
-          "available",
-          "unavailable",
-        ],
-        default: "available",
-        index: true,
-      },
+const ResourceSchema = new Schema(
+  {
+    resourceType: {
+      type: String,
+      enum: [
+        "book",
+        "ebook",
+        "journal",
+        "question-paper",
+        "project",
+      ],
+      required: true,
+      index: true,
     },
-    {
-      timestamps: true,
-    }
-  );
+
+    title: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    // Journal author
+    author: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    // Multiple authors for books, e-books and projects
+    authors: {
+      type: [String],
+      default: [],
+      index: true,
+    },
+
+    subject: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    // Journal description
+    description: {
+      type: String,
+      trim: true,
+    },
+
+    callNumber: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    edition: {
+      type: String,
+      trim: true,
+    },
+
+    publicationYear: {
+      type: Number,
+    },
+
+    publisher: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    isbn: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+      index: true,
+    },
+
+    // Physical book copies
+    totalCopies: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+
+    availableCopies: {
+      type: Number,
+      default: 1,
+      min: 0,
+      index: true,
+    },
+
+    borrowedCopies: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    // Journal volume
+    volume: {
+      type: String,
+      trim: true,
+    },
+
+    // Journal issue
+    issue: {
+      type: String,
+      trim: true,
+    },
+
+    // Legacy journal field
+    volumeNumber: {
+      type: String,
+      trim: true,
+    },
+
+    // Retained for existing records
+    issn: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+      index: true,
+    },
+
+    courseCode: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    courseTitle: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    semester: {
+      type: String,
+      trim: true,
+    },
+
+    session: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    college: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    department: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    graduationYear: {
+      type: Number,
+    },
+
+    // Book cover image
+    coverImage: {
+      type: String,
+      trim: true,
+    },
+
+    // Uploaded PDF URL (Cloudinary)
+    digitalFile: {
+      type: String,
+      trim: true,
+    },
+
+    // Download statistics
+    downloads: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    status: {
+      type: String,
+      enum: ["available", "unavailable"],
+      default: "available",
+      index: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// Text search index
+ResourceSchema.index({
+  title: "text",
+  author: "text",
+  authors: "text",
+  subject: "text",
+  description: "text",
+  publisher: "text",
+  department: "text",
+  courseCode: "text",
+  courseTitle: "text",
+});
+
+export type IResource = InferSchemaType<typeof ResourceSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
 
 const Resource: Model<IResource> =
-  mongoose.models.Resource ||
-  mongoose.model<IResource>(
-    "Resource",
-    ResourceSchema
-  );
+  (mongoose.models.Resource as Model<IResource>) ||
+  mongoose.model<IResource>("Resource", ResourceSchema);
 
 export default Resource;

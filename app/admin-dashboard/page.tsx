@@ -522,12 +522,12 @@ export default function AdminDashboard() {
             },
             {
               icon: BookOpen,
-              label: "Add Resources",
+              label: "Add Books & Other Resources",
               path: "/admin/resources/add",
             },
             {
               icon: BookOpen,
-              label: "Add E-Resources",
+              label: "Add E-Books, Journals",
               path: "/admin-dashboard/e-resources",
             },
             {

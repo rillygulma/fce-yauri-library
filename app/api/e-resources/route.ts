@@ -1,90 +1,83 @@
-import { NextRequest, NextResponse } from "next/server";
-import { Types } from "mongoose";
-import type { UploadApiResponse } from "cloudinary";
 
+import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
-import cloudinary from "@/lib/cloudinary";
-import { uploadToCloudinary } from "@/lib/uploadEresourcesToCloudinary";
+import { uploadToCloudinary } from "@/lib/uploadToCloudinary";
 import EResource from "@/models/EResource";
-import { requireLibrarian } from "@/lib/requireLibrarian";
+
+import {
+  getAuthenticatedUser,
+  isLibrarian,
+} from "@/lib/eresource-auth";
 
 export const runtime = "nodejs";
 
-const MAX_FILE_SIZE = 20 * 1024 * 1024;
+const MAX_FILE_SIZE = 25 * 1024 * 1024;
 
-const allowedTypes = ["ebook", "journal"] as const;
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function cleanString(value: FormDataEntryValue | null) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function jsonError(message: string, status: number) {
-  return NextResponse.json({ success: false, message }, { status });
-}
-
+// GET ALL E-RESOURCES
 export async function GET(request: NextRequest) {
   try {
     await connectDB();
 
-    const params = request.nextUrl.searchParams;
-    const adminView = params.get("admin") === "true";
+    const { searchParams } = new URL(request.url);
 
-    if (adminView) {
-      try {
-        await requireLibrarian();
-      } catch {
-        return jsonError("Unauthorized.", 401);
+    const query = searchParams.get("query")?.trim() || "";
+    const type = searchParams.get("type") || "";
+    const subject = searchParams.get("subject") || "";
+    const page = Math.max(
+      1,
+      Number(searchParams.get("page")) || 1
+    );
+    const limit = Math.min(
+      100,
+      Math.max(1, Number(searchParams.get("limit")) || 10)
+    );
+
+    const includeDrafts =
+      searchParams.get("includeDrafts") === "true";
+
+    // Only librarians can retrieve drafts.
+    if (includeDrafts) {
+      const user = await getAuthenticatedUser(request);
+
+      if (!isLibrarian(user)) {
+        return NextResponse.json(
+          { success: false, message: "Unauthorized access." },
+          { status: 403 }
+        );
       }
     }
 
-    const query = (params.get("query") ?? "").trim();
-    const type = (params.get("type") ?? "").trim();
-    const subject = (params.get("subject") ?? "").trim();
-    const page = Math.max(1, Number(params.get("page")) || 1);
-    const limit = Math.min(50, Math.max(1, Number(params.get("limit")) || 12));
+    const filter: Record<string, unknown> = {};
 
-    if (
-      type &&
-      type !== "all" &&
-      !allowedTypes.includes(type as (typeof allowedTypes)[number])
-    ) {
-      return jsonError("Invalid E-Resource type.", 400);
+    if (!includeDrafts) {
+      filter.status = "published";
     }
 
-    const filter: {
-      status: "published";
-      type?: "ebook" | "journal";
-      subject?: { $regex: string; $options: string };
-      $or?: Array<Record<string, unknown>>;
-    } = {
-      status: "published",
-    };
-
-    if (type && type !== "all") {
-      if (type !== "ebook" && type !== "journal") {
-        return jsonError("Invalid E-Resource type.", 400);
-      }
-
+    if (type && ["ebook", "journal"].includes(type)) {
       filter.type = type;
     }
 
     if (subject) {
-      filter.subject = {
-        $regex: subject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-        $options: "i",
-      };
+      filter.subject = new RegExp(escapeRegex(subject), "i");
     }
 
     if (query) {
-      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchRegex = new RegExp(
+        escapeRegex(query),
+        "i"
+      );
 
       filter.$or = [
-        { title: { $regex: escaped, $options: "i" } },
-        { author: { $regex: escaped, $options: "i" } },
-        { subject: { $regex: escaped, $options: "i" } },
-        { department: { $regex: escaped, $options: "i" } },
-        { publisher: { $regex: escaped, $options: "i" } },
-        { keywords: { $regex: escaped, $options: "i" } },
+        { title: searchRegex },
+        { author: searchRegex },
+        { subject: searchRegex },
+        { department: searchRegex },
+        { description: searchRegex },
+        { publisher: searchRegex },
+        { keywords: searchRegex },
       ];
     }
 
@@ -92,175 +85,162 @@ export async function GET(request: NextRequest) {
 
     const [resources, total] = await Promise.all([
       EResource.find(filter)
-        .select("-cloudinaryPublicId -createdBy")
+        .select("-cloudinaryPublicId")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
+
       EResource.countDocuments(filter),
     ]);
 
     return NextResponse.json({
       success: true,
       resources,
-      total,
-      page,
-      limit,
-      pages: Math.ceil(total / limit),
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+        hasNextPage: page * limit < total,
+        hasPreviousPage: page > 1,
+      },
     });
   } catch (error) {
     console.error("GET E-RESOURCES ERROR:", error);
-    return jsonError("Failed to fetch E-Resources.", 500);
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Failed to retrieve library resources.",
+      },
+      { status: 500 }
+    );
   }
 }
 
+// ADD NEW E-RESOURCE
 export async function POST(request: NextRequest) {
-  let uploadedPublicId: string | undefined;
+  let uploadedPublicId: string | null = null;
 
   try {
-    const user = await requireLibrarian();
-
-    if (!user) {
-      return jsonError("Unauthorized.", 401);
-    }
-
-    if (!Types.ObjectId.isValid(user.id)) {
-      return jsonError("Invalid authenticated user.", 401);
-    }
-
     await connectDB();
 
-    const formData = await request.formData();
-    const file = formData.get("pdf");
+    const user = await getAuthenticatedUser(request);
 
-    const title = cleanString(formData.get("title"));
-    const type = cleanString(formData.get("type"));
-    const author = cleanString(formData.get("author"));
-    const subject = cleanString(formData.get("subject"));
-    const department = cleanString(formData.get("department"));
-    const description = cleanString(formData.get("description"));
-    const publisher = cleanString(formData.get("publisher"));
-    const isbn = cleanString(formData.get("isbn"));
-    const volume = cleanString(formData.get("volume"));
-    const issue = cleanString(formData.get("issue"));
-    const status = cleanString(formData.get("status")) || "published";
-
-    if (!title || title.length > 200) {
-      return jsonError(
-        "Title is required and must not exceed 200 characters.",
-        400,
+    if (!isLibrarian(user)) {
+      return NextResponse.json(
+        { success: false, message: "Only librarians can add resources." },
+        { status: 403 }
       );
     }
 
-    if (!allowedTypes.includes(type as (typeof allowedTypes)[number])) {
-      return jsonError("Choose ebook or journal.", 400);
-    }
+    const formData = await request.formData();
 
-    if (!["draft", "published"].includes(status)) {
-      return jsonError("Invalid publication status.", 400);
-    }
+    const title = String(formData.get("title") || "").trim();
+    const rawType = String(formData.get("type") || "").trim();
+    const type: "ebook" | "journal" | null =
+      rawType === "ebook" || rawType === "journal" ? rawType : null;
+    const file = formData.get("file");
 
-    if (
-      author.length > 200 ||
-      subject.length > 120 ||
-      department.length > 120 ||
-      description.length > 3000 ||
-      publisher.length > 200 ||
-      isbn.length > 40 ||
-      volume.length > 40 ||
-      issue.length > 40
-    ) {
-      return jsonError("One or more fields exceed their allowed length.", 400);
-    }
-
-    const yearText = cleanString(formData.get("publicationYear"));
-    let publicationYear: number | undefined;
-
-    if (yearText) {
-      publicationYear = Number(yearText);
-
-      if (
-        !Number.isInteger(publicationYear) ||
-        publicationYear < 1000 ||
-        publicationYear > 2100
-      ) {
-        return jsonError("Enter a valid publication year.", 400);
-      }
-    }
-
-    const keywords = cleanString(formData.get("keywords"))
-      .split(",")
-      .map((keyword) => keyword.trim())
-      .filter(Boolean)
-      .slice(0, 30);
-
-    if (keywords.some((keyword) => keyword.length > 100)) {
-      return jsonError("Each keyword must be at most 100 characters.", 400);
+    if (!title || !type) {
+      return NextResponse.json(
+        { success: false, message: "Valid title and resource type are required." },
+        { status: 400 }
+      );
     }
 
     if (!(file instanceof File) || file.size === 0) {
-      return jsonError("Please select a PDF file.", 400);
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
-      return jsonError("PDF must not exceed 20 MB.", 400);
+      return NextResponse.json(
+        { success: false, message: "Please upload a PDF file." },
+        { status: 400 }
+      );
     }
 
     if (
-      file.type !== "application/pdf" ||
+      file.type !== "application/pdf" &&
       !file.name.toLowerCase().endsWith(".pdf")
     ) {
-      return jsonError("Only PDF files are accepted.", 400);
+      return NextResponse.json(
+        { success: false, message: "Only PDF files are allowed." },
+        { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      return NextResponse.json(
+        { success: false, message: "PDF cannot exceed 25MB." },
+        { status: 400 }
+      );
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    const signature = buffer.subarray(0, 5).toString("ascii");
-
-    if (signature !== "%PDF-") {
-      return jsonError("The uploaded file is not a valid PDF.", 400);
-    }
-
-    const upload: UploadApiResponse = await uploadToCloudinary(
+    // UPLOAD PDF TO CLOUDINARY
+    const upload = await uploadToCloudinary(
       buffer,
-      "fce-yauri-library/e-resources",
-      "raw",
+      "library-resources",
+      "raw"
     );
 
     uploadedPublicId = upload.public_id;
 
+    const keywordsValue = String(
+      formData.get("keywords") || ""
+    );
+
+    const keywords = keywordsValue
+      .split(",")
+      .map((keyword) => keyword.trim())
+      .filter(Boolean);
+
+    const publicationYear = formData.get("publicationYear");
+
     const resource = await EResource.create({
       title,
-      type: type as (typeof allowedTypes)[number],
-      author,
-      subject,
-      department,
-      description,
-      publisher,
-      publicationYear,
-      isbn,
-      volume,
-      issue,
+      type,
+      author: String(formData.get("author") || ""),
+      subject: String(formData.get("subject") || ""),
+      department: String(formData.get("department") || ""),
+      description: String(formData.get("description") || ""),
+      publisher: String(formData.get("publisher") || ""),
+      publicationYear: publicationYear
+        ? Number(publicationYear)
+        : undefined,
+      isbn: String(formData.get("isbn") || ""),
+      volume: String(formData.get("volume") || ""),
+      issue: String(formData.get("issue") || ""),
       keywords,
+
       pdfUrl: upload.secure_url,
       cloudinaryPublicId: upload.public_id,
-      originalFileName: file.name.slice(0, 255),
+      originalFileName: file.name,
       fileSize: upload.bytes,
-      status: status as "draft" | "published",
-      createdBy: new Types.ObjectId(user.id),
+
+      status:
+        formData.get("status") === "draft"
+          ? "draft"
+          : "published",
+
+      createdBy: user!._id,
     });
 
     return NextResponse.json(
       {
         success: true,
-        message: "E-Resource uploaded successfully.",
+        message: "Library resource added successfully.",
         resource,
       },
-      { status: 201 },
+      { status: 201 }
     );
   } catch (error) {
+    console.error("ADD E-RESOURCE ERROR:", error);
+
+    // Remove uploaded file if database creation fails.
     if (uploadedPublicId) {
       try {
+        const cloudinary = (await import("@/lib/cloudinary")).default;
+
         await cloudinary.uploader.destroy(uploadedPublicId, {
           resource_type: "raw",
         });
@@ -269,11 +249,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (error instanceof Error && error.message === "UNAUTHORIZED") {
-      return jsonError("You are not authorized to upload E-Resources.", 401);
-    }
-
-    console.error("CREATE E-RESOURCE ERROR:", error);
-    return jsonError("Failed to upload E-Resource.", 500);
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Failed to add library resource.",
+      },
+      { status: 500 }
+    );
   }
 }

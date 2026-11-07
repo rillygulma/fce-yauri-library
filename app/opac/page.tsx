@@ -1,4 +1,6 @@
+
 "use client";
+
 import {
   useCallback,
   useEffect,
@@ -6,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+
 import {
   usePathname,
   useRouter,
@@ -22,6 +25,326 @@ import type {
   Resource,
 } from "@/types/resource";
 
+/* ================================================================
+   API CONFIGURATION
+================================================================ */
+
+const RESOURCES_API = "/api/resources";
+const E_RESOURCES_API = "/api/e-resources";
+
+const PAGE_SIZE = 10;
+const ALL_PAGE_SIZE = 5;
+
+type ApiListResponse = {
+  success?: boolean;
+  message?: string;
+  error?: string;
+  resources?: unknown[];
+  eResources?: unknown[];
+  data?: unknown[];
+  total?: number;
+  pages?: number;
+};
+
+type ResourceRecord = Record<string, unknown>;
+
+type NormalizedResponse = {
+  resources: Resource[];
+  total: number;
+  pages: number;
+};
+
+/* ================================================================
+   RESPONSE HELPERS
+================================================================ */
+
+function isRecord(value: unknown): value is ResourceRecord {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function getString(
+  value: unknown,
+  fallback = ""
+): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function getNumber(
+  value: unknown,
+  fallback = 0
+): number {
+  return typeof value === "number" &&
+    Number.isFinite(value)
+    ? value
+    : fallback;
+}
+
+/* ================================================================
+   RESOURCE TYPE HELPERS
+================================================================ */
+
+/**
+ * Supports both resourceType and type fields.
+ */
+function getResourceType(resource: unknown): string {
+  if (!isRecord(resource)) {
+    return "";
+  }
+
+  return (
+    getString(resource.resourceType) ||
+    getString(resource.type)
+  ).toLowerCase().trim();
+}
+
+/**
+ * Physical resources must come from /api/resources.
+ */
+function isPhysicalResource(resource: unknown): boolean {
+  const resourceType = getResourceType(resource);
+
+  return [
+    "book",
+    "question-paper",
+    "project",
+  ].includes(resourceType);
+}
+
+/**
+ * Digital resources must come from /api/e-resources.
+ */
+function isDigitalResource(resource: unknown): boolean {
+  const resourceType = getResourceType(resource);
+
+  return (
+    resourceType === "ebook" ||
+    resourceType === "journal"
+  );
+}
+
+/* ================================================================
+   NORMALIZE E-BOOKS AND JOURNALS
+================================================================ */
+
+/**
+ * Converts EResource documents into the Resource shape
+ * expected by SearchResults and ResourceCard.
+ */
+function normalizeEResource(
+  value: unknown
+): Resource | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const id = getString(
+    value._id,
+    getString(value.id)
+  );
+
+  if (!id) {
+    return null;
+  }
+
+  const resourceType = getResourceType(value);
+
+  if (
+    resourceType !== "ebook" &&
+    resourceType !== "journal"
+  ) {
+    return null;
+  }
+
+  const author = getString(value.author);
+
+  const authors = Array.isArray(value.authors)
+    ? value.authors.filter(
+        (item): item is string =>
+          typeof item === "string"
+      )
+    : author
+      ? [author]
+      : [];
+
+  const normalized: ResourceRecord = {
+    ...value,
+
+    _id: id,
+
+    // ResourceCard uses resourceType to identify downloads.
+    resourceType,
+
+    // Support components expecting authors as an array.
+    authors,
+
+    author,
+
+    title: getString(value.title),
+
+    subject: getString(value.subject),
+    department: getString(value.department),
+    description: getString(value.description),
+    publisher: getString(value.publisher),
+
+    isbn: getString(value.isbn),
+
+    volume: getString(
+      value.volume,
+      getString(value.volumeNumber)
+    ),
+
+    issue: getString(value.issue),
+
+    // EResource model PDF field.
+    pdfUrl: getString(value.pdfUrl),
+
+    downloads: getNumber(value.downloads),
+
+    status: getString(value.status, "published"),
+  };
+
+  return normalized as unknown as Resource;
+}
+
+/* ================================================================
+   FETCH AND PARSE API RESPONSE
+================================================================ */
+
+async function fetchApiList(
+  url: string,
+  signal?: AbortSignal
+): Promise<ApiListResponse> {
+  const response = await fetch(url, {
+    method: "GET",
+    cache: "no-store",
+    headers: {
+      Accept: "application/json",
+    },
+    signal,
+  });
+
+  if (!response.ok) {
+    let serverMessage = "";
+
+    try {
+      const errorData: unknown = await response.json();
+
+      if (isRecord(errorData)) {
+        serverMessage =
+          getString(errorData.message) ||
+          getString(errorData.error);
+      }
+    } catch {
+      // Response was not valid JSON.
+    }
+
+    if (response.status === 404) {
+      throw new Error(
+        serverMessage ||
+          `API route not found: ${url}`
+      );
+    }
+
+    if (response.status === 401) {
+      throw new Error(
+        serverMessage ||
+          "You are not authorized to access library resources."
+      );
+    }
+
+    if (response.status === 403) {
+      throw new Error(
+        serverMessage ||
+          "Access to library resources is forbidden."
+      );
+    }
+
+    if (response.status >= 500) {
+      throw new Error(
+        serverMessage ||
+          "The library server encountered an error. Please try again later."
+      );
+    }
+
+    throw new Error(
+      serverMessage ||
+        `Failed to fetch resources. Status: ${response.status}`
+    );
+  }
+
+  let data: unknown;
+
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(
+      `The API returned an invalid JSON response: ${url}`
+    );
+  }
+
+  if (!isRecord(data)) {
+    throw new Error(
+      `Unexpected API response from ${url}`
+    );
+  }
+
+  if (data.success === false) {
+    throw new Error(
+      getString(data.message) ||
+        getString(data.error) ||
+        `The API request failed: ${url}`
+    );
+  }
+
+  return data as ApiListResponse;
+}
+
+/* ================================================================
+   EXTRACT API RESULTS
+================================================================ */
+
+function extractApiResults(
+  data: ApiListResponse,
+  limit: number
+): NormalizedResponse {
+  const rawResources =
+    Array.isArray(data.resources)
+      ? data.resources
+      : Array.isArray(data.eResources)
+        ? data.eResources
+        : Array.isArray(data.data)
+          ? data.data
+          : [];
+
+  const resources = rawResources
+    .filter(isRecord)
+    .map((item) => item as ResourceRecord);
+
+  const total = getNumber(
+    data.total,
+    resources.length
+  );
+
+  const pages = getNumber(
+    data.pages,
+    Math.ceil(total / limit)
+  );
+
+  return {
+    resources: resources as unknown as Resource[],
+    total,
+    pages,
+  };
+}
+
+/* ================================================================
+   OPAC PAGE
+================================================================ */
+
 export default function OPACPage() {
   const router = useRouter();
   const pathname = usePathname();
@@ -30,19 +353,61 @@ export default function OPACPage() {
   const [resources, setResources] = useState<Resource[]>([]);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(0);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   const resultsRef = useRef<HTMLDivElement>(null);
+
   const previousSearchRef = useRef<string | null>(null);
   const shouldScrollRef = useRef(false);
   const completedSearchRef = useRef<string | null>(null);
 
-  /**
-   * READ VALUES DIRECTLY FROM URL
-   *
-   * The URL remains the single source of truth.
-   */
+  /* ================================================================
+     CHECK LOGIN STATUS
+  ================================================================= */
+
+  useEffect(() => {
+    const checkLoginStatus = () => {
+      try {
+        const storedUser = localStorage.getItem("user");
+
+        if (!storedUser) {
+          setIsLoggedIn(false);
+          return;
+        }
+
+        const user: unknown = JSON.parse(storedUser);
+
+        if (
+          isRecord(user) &&
+          typeof user._id === "string" &&
+          user._id.trim() !== ""
+        ) {
+          setIsLoggedIn(true);
+        } else {
+          localStorage.removeItem("user");
+          setIsLoggedIn(false);
+        }
+      } catch {
+        localStorage.removeItem("user");
+        setIsLoggedIn(false);
+      }
+    };
+
+    checkLoginStatus();
+
+    window.addEventListener("storage", checkLoginStatus);
+
+    return () => {
+      window.removeEventListener("storage", checkLoginStatus);
+    };
+  }, []);
+
+  /* ================================================================
+     READ URL PARAMETERS
+  ================================================================= */
 
   const query = useMemo(
     () => searchParams.get("query")?.trim() ?? "",
@@ -59,10 +424,13 @@ export default function OPACPage() {
     [searchParams]
   );
 
-  const available = searchParams.get("available") === "true";
+  const available =
+    searchParams.get("available") === "true";
 
   const page = useMemo(() => {
-    const urlPage = Number(searchParams.get("page") ?? "1");
+    const urlPage = Number(
+      searchParams.get("page") ?? "1"
+    );
 
     if (!Number.isFinite(urlPage) || urlPage < 1) {
       return 1;
@@ -71,12 +439,23 @@ export default function OPACPage() {
     return Math.floor(urlPage);
   }, [searchParams]);
 
-  /**
-   * IDENTIFY THE CURRENT SEARCH AND FILTERS
-   *
-   * Pagination is excluded so changing pages does not
-   * trigger automatic scrolling to the results heading.
-   */
+  /* ================================================================
+     RESOURCE TYPE CONDITIONS
+  ================================================================= */
+
+  const isEResourceType =
+    type === "ebook" || type === "journal";
+
+  const isPhysicalResourceType =
+    [
+      "book",
+      "question-paper",
+      "project",
+    ].includes(type);
+
+  /* ================================================================
+     SEARCH KEY
+  ================================================================= */
 
   const searchKey = JSON.stringify([
     query,
@@ -85,99 +464,276 @@ export default function OPACPage() {
     available,
   ]);
 
-  /**
-   * FETCH OPAC RESOURCES
-   */
+  /* ================================================================
+     BUILD API PARAMETERS
+  ================================================================= */
+
+  const buildParams = useCallback(
+    (
+      limit: number,
+      requestedType?: string
+    ) => {
+      const params = new URLSearchParams();
+
+      if (query) {
+        params.set("query", query);
+      }
+
+      if (requestedType) {
+        params.set("type", requestedType);
+      }
+
+      if (subject) {
+        params.set("subject", subject);
+      }
+
+      if (available) {
+        params.set("available", "true");
+      }
+
+      params.set("page", String(page));
+      params.set("limit", String(limit));
+
+      return params;
+    },
+    [
+      query,
+      subject,
+      available,
+      page,
+    ]
+  );
+
+  /* ================================================================
+     FETCH PHYSICAL RESOURCES
+     /api/resources
+
+     Books, question papers and projects only.
+  ================================================================= */
+
+  const fetchPhysicalResources = useCallback(
+    async (
+      limit: number,
+      signal?: AbortSignal
+    ): Promise<NormalizedResponse> => {
+      // Never send ebook or journal requests to this API.
+      const requestedType =
+        isPhysicalResourceType ? type : undefined;
+
+      const params = buildParams(
+        limit,
+        requestedType
+      );
+
+      const url =
+        `${RESOURCES_API}?${params.toString()}`;
+
+      console.log("PHYSICAL RESOURCES REQUEST:", url);
+
+      const data = await fetchApiList(url, signal);
+
+      const result = extractApiResults(data, limit);
+
+      // Safety filter: exclude ebooks and journals even if
+      // /api/resources accidentally returns them.
+      const physicalResources = result.resources.filter(
+        isPhysicalResource
+      );
+
+      return {
+        resources: physicalResources,
+        total: result.total,
+        pages: result.pages,
+      };
+    },
+    [
+      buildParams,
+      isPhysicalResourceType,
+      type,
+    ]
+  );
+
+  /* ================================================================
+     FETCH E-BOOKS AND JOURNALS
+     /api/e-resources
+
+     This endpoint is used only for ebook and journal.
+  ================================================================= */
+
+  const fetchDigitalResources = useCallback(
+    async (
+      limit: number,
+      signal?: AbortSignal
+    ): Promise<NormalizedResponse> => {
+      // Send the selected digital type when filtering.
+      const requestedType =
+        isEResourceType ? type : undefined;
+
+      const params = buildParams(
+        limit,
+        requestedType
+      );
+
+      const url =
+        `${E_RESOURCES_API}?${params.toString()}`;
+
+      console.log("E-BOOKS AND JOURNALS REQUEST:", url);
+
+      const data = await fetchApiList(url, signal);
+
+      const result = extractApiResults(data, limit);
+
+      // Normalize and keep only ebooks and journals.
+      const digitalResources = result.resources
+        .filter(isDigitalResource)
+        .map((resource) =>
+          normalizeEResource(resource)
+        )
+        .filter(
+          (resource): resource is Resource =>
+            resource !== null
+        );
+
+      return {
+        resources: digitalResources,
+        total: result.total,
+        pages: result.pages,
+      };
+    },
+    [
+      buildParams,
+      isEResourceType,
+      type,
+    ]
+  );
+
+  /* ================================================================
+     FETCH OPAC RESOURCES
+  ================================================================= */
 
   const fetchResources = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        // Yield once before updating loading state.
         await Promise.resolve();
 
-        if (signal?.aborted) {
-          return;
-        }
+        if (signal?.aborted) return;
 
         setLoading(true);
         setError("");
 
-        const params = new URLSearchParams();
+        let combinedResources: Resource[] = [];
+        let combinedTotal = 0;
+        let combinedPages = 0;
 
-        // Search query
-        if (query) {
-          params.set("query", query);
+        /* ----------------------------------------------------------
+           OPTION 1: E-BOOKS OR JOURNALS ONLY
+        ---------------------------------------------------------- */
+
+        if (isEResourceType) {
+          const digitalResult =
+            await fetchDigitalResources(
+              PAGE_SIZE,
+              signal
+            );
+
+          if (signal?.aborted) return;
+
+          combinedResources = digitalResult.resources;
+          combinedTotal = digitalResult.total;
+          combinedPages = digitalResult.pages;
         }
 
-        // Resource type
-        if (type && type !== "all") {
-          params.set("type", type);
+        /* ----------------------------------------------------------
+           OPTION 2: PHYSICAL RESOURCES ONLY
+        ---------------------------------------------------------- */
+
+        else if (isPhysicalResourceType) {
+          const physicalResult =
+            await fetchPhysicalResources(
+              PAGE_SIZE,
+              signal
+            );
+
+          if (signal?.aborted) return;
+
+          combinedResources = physicalResult.resources;
+          combinedTotal = physicalResult.total;
+          combinedPages = physicalResult.pages;
         }
 
-        // Subject
-        if (subject) {
-          params.set("subject", subject);
-        }
+        /* ----------------------------------------------------------
+           OPTION 3: ALL RESOURCES
 
-        // Availability
-        if (available) {
-          params.set("available", "true");
-        }
+           Fetch five physical and five digital resources.
+        ---------------------------------------------------------- */
 
-        // Pagination
-        params.set("page", String(page));
-        params.set("limit", "10");
+        else {
+          const [physicalResult, digitalResult] =
+            await Promise.all([
+              fetchPhysicalResources(
+                ALL_PAGE_SIZE,
+                signal
+              ),
+              fetchDigitalResources(
+                ALL_PAGE_SIZE,
+                signal
+              ),
+            ]);
 
-        const url = `/api/resources?${params.toString()}`;
+          if (signal?.aborted) return;
 
-        console.log("OPAC REQUEST:", url);
+          // Combine both collections.
+          // Remove duplicate IDs as a final safety measure.
+          const combined = [
+            ...physicalResult.resources,
+            ...digitalResult.resources,
+          ];
 
-        const response = await fetch(url, {
-          method: "GET",
-          cache: "no-store",
-          signal,
-        });
+          const uniqueResources = new Map<
+            string,
+            Resource
+          >();
 
-        if (!response.ok) {
-          throw new Error(
-            `Failed to fetch resources. Status: ${response.status}`
+          for (const resource of combined) {
+            const resourceRecord =
+              resource as unknown as ResourceRecord;
+
+            const id = getString(
+              resourceRecord._id,
+              getString(resourceRecord.id)
+            );
+
+            if (id && !uniqueResources.has(id)) {
+              uniqueResources.set(id, resource);
+            }
+          }
+
+          combinedResources = Array.from(
+            uniqueResources.values()
+          );
+
+          combinedTotal =
+            physicalResult.total +
+            digitalResult.total;
+
+          combinedPages = Math.max(
+            physicalResult.pages,
+            digitalResult.pages
           );
         }
 
-        const data: OPACResponse = await response.json();
+        if (signal?.aborted) return;
 
-        if (!data.success) {
-          throw new Error(
-            "The resources API returned an unsuccessful response."
-          );
-        }
+        /* ----------------------------------------------------------
+           UPDATE STATE
+        ---------------------------------------------------------- */
 
-        if (signal?.aborted) {
-          return;
-        }
+        setResources(combinedResources);
+        setTotal(combinedTotal);
+        setPages(combinedPages);
 
-        setResources(
-          Array.isArray(data.resources)
-            ? data.resources
-            : []
-        );
-
-        setTotal(
-          typeof data.total === "number"
-            ? data.total
-            : 0
-        );
-
-        setPages(
-          typeof data.pages === "number"
-            ? data.pages
-            : 0
-        );
-
-        // Record which search successfully completed.
         completedSearchRef.current = searchKey;
       } catch (error) {
-        // Ignore intentional request cancellation.
         if (
           error instanceof DOMException &&
           error.name === "AbortError"
@@ -185,60 +741,56 @@ export default function OPACPage() {
           return;
         }
 
-        if (signal?.aborted) {
-          return;
-        }
+        if (signal?.aborted) return;
 
         console.error("OPAC ERROR:", error);
 
         setError(
-          "Failed to load library resources. Please try again."
+          error instanceof Error
+            ? error.message
+            : "Failed to load library resources. Please try again."
         );
 
         setResources([]);
         setTotal(0);
         setPages(0);
 
-        // Allow the user to see the error after searching.
         completedSearchRef.current = searchKey;
       } finally {
-        // Do not update loading state for cancelled requests.
         if (!signal?.aborted) {
           setLoading(false);
         }
       }
     },
     [
-      query,
-      type,
-      subject,
-      available,
-      page,
+      isEResourceType,
+      isPhysicalResourceType,
+      fetchDigitalResources,
+      fetchPhysicalResources,
       searchKey,
     ]
   );
 
-  /**
-   * LOAD RESOURCES
-   *
-   * Cancel previous requests when the URL changes.
-   */
+  /* ================================================================
+     LOAD RESOURCES
+  ================================================================= */
 
   useEffect(() => {
     const controller = new AbortController();
 
-    void fetchResources(controller.signal);
+    const timeoutId = window.setTimeout(() => {
+      void fetchResources(controller.signal);
+    }, 0);
 
     return () => {
+      window.clearTimeout(timeoutId);
       controller.abort();
     };
   }, [fetchResources]);
 
-  /**
-   * DETECT SEARCH AND FILTER CHANGES
-   *
-   * The initial page load does not trigger scrolling.
-   */
+  /* ================================================================
+     DETECT SEARCH AND FILTER CHANGES
+  ================================================================= */
 
   useEffect(() => {
     if (previousSearchRef.current === null) {
@@ -264,12 +816,9 @@ export default function OPACPage() {
     available,
   ]);
 
-  /**
-   * AUTOMATICALLY SCROLL TO SEARCH RESULTS
-   *
-   * Wait until the request for the current search has
-   * completed before scrolling.
-   */
+  /* ================================================================
+     SCROLL TO SEARCH RESULTS
+  ================================================================= */
 
   useEffect(() => {
     if (loading || !shouldScrollRef.current) {
@@ -299,9 +848,9 @@ export default function OPACPage() {
     error,
   ]);
 
-  /**
-   * UPDATE URL
-   */
+  /* ================================================================
+     UPDATE URL
+  ================================================================= */
 
   const updateURL = useCallback(
     ({
@@ -338,7 +887,6 @@ export default function OPACPage() {
         params.set("available", "true");
       }
 
-      // Only include page when greater than 1.
       if (newPage > 1) {
         params.set("page", String(newPage));
       }
@@ -362,9 +910,9 @@ export default function OPACPage() {
     ]
   );
 
-  /**
-   * SEARCH HANDLER
-   */
+  /* ================================================================
+     SEARCH HANDLER
+  ================================================================= */
 
   function handleSearch(value: string) {
     const cleanValue = value.trim();
@@ -384,9 +932,9 @@ export default function OPACPage() {
     });
   }
 
-  /**
-   * RESOURCE TYPE FILTER
-   */
+  /* ================================================================
+     RESOURCE TYPE FILTER
+  ================================================================= */
 
   function handleTypeChange(value: string) {
     if (value !== type) {
@@ -404,9 +952,9 @@ export default function OPACPage() {
     });
   }
 
-  /**
-   * SUBJECT FILTER
-   */
+  /* ================================================================
+     SUBJECT FILTER
+  ================================================================= */
 
   function handleSubjectChange(value: string) {
     if (value !== subject) {
@@ -424,9 +972,9 @@ export default function OPACPage() {
     });
   }
 
-  /**
-   * AVAILABILITY FILTER
-   */
+  /* ================================================================
+     AVAILABILITY FILTER
+  ================================================================= */
 
   function handleAvailableChange(value: boolean) {
     if (value !== available) {
@@ -444,16 +992,15 @@ export default function OPACPage() {
     });
   }
 
-  /**
-   * PAGINATION
-   */
+  /* ================================================================
+     PAGINATION
+  ================================================================= */
 
   function handlePageChange(newPage: number) {
     if (newPage < 1 || newPage > pages) {
       return;
     }
 
-    // Pagination scrolls to the top, not the results heading.
     shouldScrollRef.current = false;
 
     updateURL({
@@ -466,8 +1013,13 @@ export default function OPACPage() {
     });
   }
 
+  /* ================================================================
+     RENDER
+  ================================================================= */
+
   return (
     <main className="min-h-screen bg-gray-50">
+
       {/* OPAC HERO */}
 
       <section className="relative overflow-hidden bg-red-900 text-white">
@@ -498,6 +1050,7 @@ export default function OPACPage() {
       {/* MAIN OPAC CONTENT */}
 
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+
         {/* SEARCH */}
 
         <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm sm:p-8">
@@ -581,7 +1134,7 @@ export default function OPACPage() {
                 Unable to Load Resources
               </h3>
 
-              <p className="mt-2 text-sm text-red-700">
+              <p className="mt-2 text-sm leading-6 text-red-700">
                 {error}
               </p>
 
@@ -600,6 +1153,7 @@ export default function OPACPage() {
               <SearchResults
                 resources={resources}
                 loading={loading}
+                isLoggedIn={isLoggedIn}
               />
             </div>
           )}
@@ -607,7 +1161,7 @@ export default function OPACPage() {
 
         {/* PAGINATION */}
 
-        {!loading && pages > 1 && (
+        {!loading && !error && pages > 1 && (
           <div className="mt-10 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
             <Pagination
               page={page}

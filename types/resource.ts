@@ -14,6 +14,10 @@ export interface Resource {
 
   authors: string[];
 
+  volume?: string;
+  
+  issue?: string;
+  
   resourceType: ResourceType;
 
   isbn?: string;
