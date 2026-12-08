@@ -17,6 +17,7 @@ import {
   LogOut,
   MessageCircle,
   ClipboardList,
+  Library,
 } from "lucide-react";
 import { RiLockPasswordLine } from "react-icons/ri";
 
@@ -190,67 +191,65 @@ export default function AdminDashboard() {
     fetchUsers();
   }, []);
 
-  
-useEffect(() => {
-  const fetchDashboardStats = async () => {
-    try {
-      setStatsLoading(true);
+  useEffect(() => {
+    const fetchDashboardStats = async () => {
+      try {
+        setStatsLoading(true);
 
-      // Fetch all dashboard data concurrently
-      const [
-        usersResponse,
-        borrowResponse,
-        blogResponse,
-        resourcesResponse,
-        eResourcesResponse,
-      ] = await Promise.all([
-        fetch("/api/users", { cache: "no-store" }),
-        fetch("/api/borrow-request", { cache: "no-store" }),
-        fetch("/api/blog", { cache: "no-store" }),
-        fetch("/api/resources", { cache: "no-store" }),
-        fetch("/api/e-resources", { cache: "no-store" }),
-      ]);
+        // Fetch all dashboard data concurrently
+        const [
+          usersResponse,
+          borrowResponse,
+          blogResponse,
+          resourcesResponse,
+          eResourcesResponse,
+        ] = await Promise.all([
+          fetch("/api/users", { cache: "no-store" }),
+          fetch("/api/borrow-request", { cache: "no-store" }),
+          fetch("/api/blog", { cache: "no-store" }),
+          fetch("/api/resources", { cache: "no-store" }),
+          fetch("/api/e-resources", { cache: "no-store" }),
+        ]);
 
-      // ================= USERS =================
-      let totalUsers = 0;
-      let totalStudents = 0;
-      let totalStaff = 0;
+        // ================= USERS =================
+        let totalUsers = 0;
+        let totalStudents = 0;
+        let totalStaff = 0;
 
-      if (usersResponse.ok) {
-        const usersData = await usersResponse.json();
+        if (usersResponse.ok) {
+          const usersData = await usersResponse.json();
 
-        const registeredUsers = Array.isArray(usersData.users)
-          ? usersData.users
-          : [];
+          const registeredUsers = Array.isArray(usersData.users)
+            ? usersData.users
+            : [];
 
-        totalUsers = registeredUsers.length;
+          totalUsers = registeredUsers.length;
 
-        totalStudents = registeredUsers.filter(
-          (user: User) => user.role?.toLowerCase() === "student",
-        ).length;
+          totalStudents = registeredUsers.filter(
+            (user: User) => user.role?.toLowerCase() === "student",
+          ).length;
 
-        totalStaff = registeredUsers.filter((user: User) => {
-          const role = user.role?.toLowerCase();
-          return role === "staff" || role === "librarian";
-        }).length;
-      }
+          totalStaff = registeredUsers.filter((user: User) => {
+            const role = user.role?.toLowerCase();
+            return role === "staff" || role === "librarian";
+          }).length;
+        }
 
-      // ================= BORROWED BOOKS =================
-      let booksBorrowed = 0;
+        // ================= BORROWED BOOKS =================
+        let booksBorrowed = 0;
 
-      if (borrowResponse.ok) {
-        const borrowData = await borrowResponse.json();
+        if (borrowResponse.ok) {
+          const borrowData = await borrowResponse.json();
 
-        const requests = Array.isArray(borrowData.borrowRequests)
-          ? borrowData.borrowRequests
-          : Array.isArray(borrowData.requests)
-            ? borrowData.requests
-            : Array.isArray(borrowData.data)
-              ? borrowData.data
-              : [];
+          const requests = Array.isArray(borrowData.borrowRequests)
+            ? borrowData.borrowRequests
+            : Array.isArray(borrowData.requests)
+              ? borrowData.requests
+              : Array.isArray(borrowData.data)
+                ? borrowData.data
+                : [];
 
-        booksBorrowed = requests.filter(
-          (request: { status?: string }) => {
+          booksBorrowed = requests.filter((request: { status?: string }) => {
             const status = request.status?.toLowerCase();
 
             return (
@@ -259,160 +258,164 @@ useEffect(() => {
               status === "issued" ||
               status === "active"
             );
-          },
-        ).length;
-      }
+          }).length;
+        }
 
-      // ================= BLOG POSTS =================
-      let blogPosts = 0;
+        // ================= BLOG POSTS =================
+        let blogPosts = 0;
 
-      if (blogResponse.ok) {
-        const blogData = await blogResponse.json();
+        if (blogResponse.ok) {
+          const blogData = await blogResponse.json();
 
-        const posts = Array.isArray(blogData.posts)
-          ? blogData.posts
-          : Array.isArray(blogData.blogs)
-            ? blogData.blogs
-            : Array.isArray(blogData.data)
-              ? blogData.data
-              : Array.isArray(blogData)
-                ? blogData
+          const posts = Array.isArray(blogData.posts)
+            ? blogData.posts
+            : Array.isArray(blogData.blogs)
+              ? blogData.blogs
+              : Array.isArray(blogData.data)
+                ? blogData.data
+                : Array.isArray(blogData)
+                  ? blogData
+                  : [];
+
+          blogPosts = posts.length;
+        }
+
+        // ================= TOTAL BOOKS =================
+        let totalBooks = 0;
+
+        if (resourcesResponse.ok) {
+          const resourcesData = await resourcesResponse.json();
+
+          const resources = Array.isArray(resourcesData.resources)
+            ? resourcesData.resources
+            : Array.isArray(resourcesData.data)
+              ? resourcesData.data
+              : Array.isArray(resourcesData)
+                ? resourcesData
                 : [];
 
-        blogPosts = posts.length;
-      }
+          // Count physical books only
+          totalBooks = resources.filter(
+            (resource: { resourceType?: string; type?: string }) => {
+              const type = (
+                resource.resourceType ||
+                resource.type ||
+                "book"
+              ).toLowerCase();
 
-      // ================= TOTAL BOOKS =================
-      let totalBooks = 0;
+              return type === "book";
+            },
+          ).length;
+        }
 
-      if (resourcesResponse.ok) {
-        const resourcesData = await resourcesResponse.json();
+        // ================= E-BOOKS AND JOURNALS =================
+        let totalEbooks = 0;
+        let totalJournals = 0;
 
-        const resources = Array.isArray(resourcesData.resources)
-          ? resourcesData.resources
-          : Array.isArray(resourcesData.data)
-            ? resourcesData.data
-            : Array.isArray(resourcesData)
-              ? resourcesData
-              : [];
+        if (eResourcesResponse.ok) {
+          const eResourcesData = await eResourcesResponse.json();
 
-        // Count physical books only
-        totalBooks = resources.filter(
-          (resource: { resourceType?: string; type?: string }) => {
-            const type = (
-              resource.resourceType || resource.type || "book"
-            ).toLowerCase();
+          const eResources = Array.isArray(eResourcesData.resources)
+            ? eResourcesData.resources
+            : Array.isArray(eResourcesData.eResources)
+              ? eResourcesData.eResources
+              : Array.isArray(eResourcesData.data)
+                ? eResourcesData.data
+                : Array.isArray(eResourcesData)
+                  ? eResourcesData
+                  : [];
 
-            return type === "book";
+          totalEbooks = eResources.filter(
+            (resource: { resourceType?: string; type?: string }) => {
+              const type = (
+                resource.resourceType ||
+                resource.type ||
+                ""
+              ).toLowerCase();
+
+              return type === "ebook" || type === "e-book";
+            },
+          ).length;
+
+          totalJournals = eResources.filter(
+            (resource: { resourceType?: string; type?: string }) => {
+              const type = (
+                resource.resourceType ||
+                resource.type ||
+                ""
+              ).toLowerCase();
+
+              return type === "journal";
+            },
+          ).length;
+        }
+
+        // ================= UPDATE DASHBOARD =================
+        setStats([
+          {
+            title: "Total Users",
+            value: totalUsers.toLocaleString(),
+            icon: Users,
+            growth: "All registered users",
           },
-        ).length;
-      }
-
-      // ================= E-BOOKS AND JOURNALS =================
-      let totalEbooks = 0;
-      let totalJournals = 0;
-
-      if (eResourcesResponse.ok) {
-        const eResourcesData = await eResourcesResponse.json();
-
-        const eResources = Array.isArray(eResourcesData.resources)
-          ? eResourcesData.resources
-          : Array.isArray(eResourcesData.eResources)
-            ? eResourcesData.eResources
-            : Array.isArray(eResourcesData.data)
-              ? eResourcesData.data
-              : Array.isArray(eResourcesData)
-                ? eResourcesData
-                : [];
-
-        totalEbooks = eResources.filter(
-          (resource: { resourceType?: string; type?: string }) => {
-            const type = (
-              resource.resourceType || resource.type || ""
-            ).toLowerCase();
-
-            return type === "ebook" || type === "e-book";
+          {
+            title: "Total Students",
+            value: totalStudents.toLocaleString(),
+            icon: Users,
+            growth: "Registered students",
           },
-        ).length;
-
-        totalJournals = eResources.filter(
-          (resource: { resourceType?: string; type?: string }) => {
-            const type = (
-              resource.resourceType || resource.type || ""
-            ).toLowerCase();
-
-            return type === "journal";
+          {
+            title: "Total Staff",
+            value: totalStaff.toLocaleString(),
+            icon: Users,
+            growth: "Staff and librarians",
           },
-        ).length;
+          {
+            title: "Total Books",
+            value: totalBooks.toLocaleString(),
+            icon: BookOpen,
+            growth: "Physical library books",
+          },
+          {
+            title: "Total E-Books",
+            value: totalEbooks.toLocaleString(),
+            icon: BookOpen,
+            growth: "Digital books available",
+          },
+          {
+            title: "Total Journals",
+            value: totalJournals.toLocaleString(),
+            icon: FileText,
+            growth: "Digital journals available",
+          },
+          {
+            title: "Books Borrowed",
+            value: booksBorrowed.toLocaleString(),
+            icon: BookOpen,
+            growth: "Current borrow records",
+          },
+          {
+            title: "Blog Posts",
+            value: blogPosts.toLocaleString(),
+            icon: FileText,
+            growth: "Published posts",
+          },
+          {
+            title: "Active Sessions",
+            value: "0",
+            icon: Activity,
+            growth: "Connect an activity API for live counts",
+          },
+        ]);
+      } catch (error) {
+        console.error("FETCH DASHBOARD STATS ERROR:", error);
+      } finally {
+        setStatsLoading(false);
       }
+    };
 
-      // ================= UPDATE DASHBOARD =================
-      setStats([
-        {
-          title: "Total Users",
-          value: totalUsers.toLocaleString(),
-          icon: Users,
-          growth: "All registered users",
-        },
-        {
-          title: "Total Students",
-          value: totalStudents.toLocaleString(),
-          icon: Users,
-          growth: "Registered students",
-        },
-        {
-          title: "Total Staff",
-          value: totalStaff.toLocaleString(),
-          icon: Users,
-          growth: "Staff and librarians",
-        },
-        {
-          title: "Total Books",
-          value: totalBooks.toLocaleString(),
-          icon: BookOpen,
-          growth: "Physical library books",
-        },
-        {
-          title: "Total E-Books",
-          value: totalEbooks.toLocaleString(),
-          icon: BookOpen,
-          growth: "Digital books available",
-        },
-        {
-          title: "Total Journals",
-          value: totalJournals.toLocaleString(),
-          icon: FileText,
-          growth: "Digital journals available",
-        },
-        {
-          title: "Books Borrowed",
-          value: booksBorrowed.toLocaleString(),
-          icon: BookOpen,
-          growth: "Current borrow records",
-        },
-        {
-          title: "Blog Posts",
-          value: blogPosts.toLocaleString(),
-          icon: FileText,
-          growth: "Published posts",
-        },
-        {
-          title: "Active Sessions",
-          value: "0",
-          icon: Activity,
-          growth: "Connect an activity API for live counts",
-        },
-      ]);
-    } catch (error) {
-      console.error("FETCH DASHBOARD STATS ERROR:", error);
-    } finally {
-      setStatsLoading(false);
-    }
-  };
-
-  fetchDashboardStats();
-}, []);
-
+    fetchDashboardStats();
+  }, []);
 
   // ================= CONTACT API =================
   useEffect(() => {
@@ -566,6 +569,11 @@ useEffect(() => {
               icon: Users,
               label: "View Users",
               path: "/admin-dashboard/view-users",
+            },
+            {
+              icon: Library,
+              label: "Library Resources",
+              path: "/admin-dashboard/library-resources",
             },
             {
               icon: BookOpen,
