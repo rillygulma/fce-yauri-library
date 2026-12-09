@@ -1051,26 +1051,6 @@ export default function OPACPage() {
 
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
 
-        {/* SEARCH */}
-
-        <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm sm:p-8">
-          <div className="mb-6">
-            <h2 className="text-2xl font-bold text-gray-900">
-              Search Library Catalogue
-            </h2>
-
-            <p className="mt-2 text-sm text-gray-500">
-              Search by title, author, ISBN, subject,
-              course code, or other catalogue information.
-            </p>
-          </div>
-
-          <SearchBar
-            onSearch={handleSearch}
-            initialQuery={query}
-          />
-        </div>
-
         {/* FILTERS */}
 
         <div className="mt-6 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm sm:p-8">
@@ -1094,6 +1074,28 @@ export default function OPACPage() {
             onAvailableChange={handleAvailableChange}
           />
         </div>
+        
+        
+        {/* SEARCH */}
+
+        <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm sm:p-8">
+          <div className="mb-6">
+            <h2 className="text-2xl font-bold text-gray-900">
+              Search Library Catalogue
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-500">
+              Search by title, author, ISBN, subject,
+              course code, or other catalogue information.
+            </p>
+          </div>
+
+          <SearchBar
+            onSearch={handleSearch}
+            initialQuery={query}
+          />
+        </div>
+
 
         {/* RESULTS HEADER */}
 
