@@ -438,7 +438,7 @@ export default function LibraryResourcesPage() {
       )}
 
       {/* RESOURCE TABLE */}
-      <div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
+      <div className="overflow-hidden rounded-2xl border bg-white shadow-sm print:hidden">
 
         <div className="flex flex-col gap-2 border-b p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -639,6 +639,79 @@ export default function LibraryResourcesPage() {
         )}
       </div>
 
+      {/* PRINT / PDF CATALOGUE */}
+      <section className="print-only">
+        <header className="mb-6 border-b-2 border-gray-800 pb-4 text-center">
+          <h1 className="text-2xl font-bold uppercase tracking-wide">
+            FCE (T), Yauri Library
+          </h1>
+          <p className="mt-1 text-sm font-semibold">Library Resource Catalogue</p>
+          <p className="mt-1 text-xs text-gray-600">
+            Generated: {new Date().toLocaleDateString()}
+          </p>
+        </header>
+
+        <div className="mb-5 grid grid-cols-3 gap-3">
+          <div className="border border-gray-400 p-3 text-center">
+            <p className="text-xs font-semibold uppercase">Total Books</p>
+            <p className="mt-1 text-xl font-bold">{stats.books.toLocaleString()}</p>
+          </div>
+          <div className="border border-gray-400 p-3 text-center">
+            <p className="text-xs font-semibold uppercase">Total E-Books</p>
+            <p className="mt-1 text-xl font-bold">{stats.ebooks.toLocaleString()}</p>
+          </div>
+          <div className="border border-gray-400 p-3 text-center">
+            <p className="text-xs font-semibold uppercase">Total Journals</p>
+            <p className="mt-1 text-xl font-bold">{stats.journals.toLocaleString()}</p>
+          </div>
+        </div>
+
+        <div className="mb-3 text-sm">
+          <strong>Catalogue entries:</strong> {filteredResources.length.toLocaleString()}
+        </div>
+
+        <table className="pdf-catalogue-table w-full text-left">
+          <thead>
+            <tr>
+              <th> S/N </th>
+              <th>Resource Title</th>
+              <th>Author</th>
+              <th>Category</th>
+              <th>Subject</th>
+              <th>Publisher</th>
+              <th>Publication Year</th>
+              <th>Availability</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredResources.map((resource, index) => {
+              const status = resource.status?.toLowerCase();
+              const isAvailable =
+                status === "available" ||
+                status === "published" ||
+                (resource.availableCopies ?? 0) > 0;
+
+              return (
+                <tr key={resource._id}>
+                  <td>{index + 1}</td>
+                  <td>{resource.title || "Not specified"}</td>
+                  <td>{getAuthor(resource)}</td>
+                  <td>{getCategoryLabel(resource.category)}</td>
+                  <td>{resource.subject || "Not specified"}</td>
+                  <td>{resource.publisher || "Not specified"}</td>
+                  <td>{resource.publicationYear || "Not specified"}</td>
+                  <td>{isAvailable ? "Available" : "Unavailable"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        {filteredResources.length === 0 && (
+          <p className="py-8 text-center text-sm">No resources found.</p>
+        )}
+      </section>
+
       {/* RESOURCE DETAILS MODAL */}
       {selectedResource && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/50 p-4 print:hidden">
@@ -723,10 +796,53 @@ export default function LibraryResourcesPage() {
 
       {/* PRINT STYLES */}
       <style jsx global>{`
+        .print-only {
+          display: none;
+        }
+
         @media print {
+          .print-only {
+            display: block !important;
+            color: #000 !important;
+          }
+
+          .pdf-catalogue-table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            table-layout: auto !important;
+          }
+
+          .pdf-catalogue-table thead {
+            display: table-header-group;
+          }
+
+          .pdf-catalogue-table tr {
+            break-inside: avoid;
+          }
+
+          .pdf-catalogue-table th,
+          .pdf-catalogue-table td {
+            border: 1px solid #777 !important;
+            padding: 6px !important;
+            color: #000 !important;
+            font-size: 9px !important;
+            vertical-align: top;
+            overflow-wrap: anywhere;
+          }
+
+          .pdf-catalogue-table th {
+            background: #eee !important;
+            font-weight: 700 !important;
+          }
+
           @page {
             size: landscape;
-            margin: 12mm;
+            margin: 15mm 12mm 18mm;
+            @bottom-right {
+              content: "Page " counter(page) " of " counter(pages);
+              font-size: 9px;
+              color: #444;
+            }
           }
 
           body {

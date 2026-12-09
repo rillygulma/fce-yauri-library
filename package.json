@@ -21,6 +21,8 @@
     "framer-motion": "^12.39.0",
     "groq-sdk": "^1.2.0",
     "jsonwebtoken": "^9.0.3",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.16.0",
     "mongoose": "^9.6.2",
     "multer": "^2.2.0",

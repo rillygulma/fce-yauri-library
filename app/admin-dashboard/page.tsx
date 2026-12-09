@@ -572,7 +572,7 @@ export default function AdminDashboard() {
             },
             {
               icon: Library,
-              label: "Library Resources",
+              label: "List Of Library E-Resources",
               path: "/admin-dashboard/library-resources",
             },
             {
