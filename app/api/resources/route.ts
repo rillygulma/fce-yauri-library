@@ -1,17 +1,10 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Resource from "@/models/Resource";
 
 export const runtime = "nodejs";
 
-const allowedTypes = [
-  "book",
-  "ebook",
-  "journal",
-  "question-paper",
-  "project",
-] as const;
+const allowedTypes = ["book", "question-paper", "project"] as const;
 
 export async function GET(request: NextRequest) {
   try {
@@ -24,14 +17,11 @@ export async function GET(request: NextRequest) {
     const subject = searchParams.get("subject")?.trim() || "";
     const available = searchParams.get("available")?.trim() || "";
 
-    const page = Math.max(
-      Number(searchParams.get("page")) || 1,
-      1
-    );
+    const page = Math.max(Number(searchParams.get("page")) || 1, 1);
 
     const limit = Math.min(
       Math.max(Number(searchParams.get("limit")) || 10, 1),
-      100
+      100,
     );
 
     const skip = (page - 1) * limit;
@@ -70,17 +60,13 @@ export async function GET(request: NextRequest) {
 
     // RESOURCE TYPE
     if (type && type !== "all") {
-      if (
-        !allowedTypes.includes(
-          type as (typeof allowedTypes)[number]
-        )
-      ) {
+      if (!allowedTypes.includes(type as (typeof allowedTypes)[number])) {
         return NextResponse.json(
           {
             success: false,
             message: "Invalid resource type.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -100,26 +86,51 @@ export async function GET(request: NextRequest) {
       filter.availableCopies = { $gt: 0 };
     }
 
-    const [resources, total] = await Promise.all([
+    // FETCH RESOURCES, FILTERED TOTAL, AND ALL PHYSICAL BOOK COPIES
+    const [resources, total, totalBookCopiesResult] = await Promise.all([
+      // PAGINATED RESOURCES
       Resource.find(filter)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
 
+      // TOTAL RECORDS MATCHING CURRENT FILTER
       Resource.countDocuments(filter),
+
+      // TOTAL PHYSICAL BOOK COPIES IN THE ENTIRE DATABASE
+      Resource.aggregate([
+        {
+          $match: {
+            resourceType: "book",
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            total: {
+              $sum: {
+                $ifNull: ["$totalCopies", 1],
+              },
+            },
+          },
+        },
+      ]),
     ]);
+
+    const totalBookCopies = totalBookCopiesResult[0]?.total || 0;
 
     return NextResponse.json(
       {
         success: true,
         resources,
         total,
+        totalBookCopies,
         page,
         limit,
         pages: Math.ceil(total / limit),
       },
-      { status: 200 }
+      { status: 200 },
     );
   } catch (error) {
     console.error("GET RESOURCES ERROR:", error);
@@ -129,7 +140,7 @@ export async function GET(request: NextRequest) {
         success: false,
         message: "Failed to fetch resources.",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -143,17 +154,13 @@ export async function POST(request: NextRequest) {
 
     const body: unknown = await request.json();
 
-    if (
-      typeof body !== "object" ||
-      body === null ||
-      Array.isArray(body)
-    ) {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
       return NextResponse.json(
         {
           success: false,
           message: "Invalid request body.",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -195,9 +202,7 @@ export async function POST(request: NextRequest) {
     // VALIDATE RESOURCE TYPE
     const validatedResourceType =
       typeof resourceType === "string" &&
-      allowedTypes.includes(
-        resourceType as (typeof allowedTypes)[number]
-      )
+      allowedTypes.includes(resourceType as (typeof allowedTypes)[number])
         ? (resourceType as (typeof allowedTypes)[number])
         : undefined;
 
@@ -207,21 +212,16 @@ export async function POST(request: NextRequest) {
           success: false,
           message: "Invalid resource type.",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const isNonEmptyString = (
-      value: unknown
-    ): value is string =>
+    const isNonEmptyString = (value: unknown): value is string =>
       typeof value === "string" && value.trim().length > 0;
 
     const normalizedAuthors = Array.isArray(authors)
       ? authors
-          .filter(
-            (item: unknown): item is string =>
-              typeof item === "string"
-          )
+          .filter((item: unknown): item is string => typeof item === "string")
           .map((item) => item.trim())
           .filter(Boolean)
       : [];
@@ -236,7 +236,7 @@ export async function POST(request: NextRequest) {
           success: false,
           message: "Invalid Cloudinary public ID.",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -249,7 +249,7 @@ export async function POST(request: NextRequest) {
           success: false,
           message: "Invalid original file name.",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -262,29 +262,22 @@ export async function POST(request: NextRequest) {
           success: false,
           message: "File name cannot exceed 255 characters.",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     let parsedFileSize: number | undefined;
 
-    if (
-      fileSize !== undefined &&
-      fileSize !== null &&
-      fileSize !== ""
-    ) {
+    if (fileSize !== undefined && fileSize !== null && fileSize !== "") {
       parsedFileSize = Number(fileSize);
 
-      if (
-        !Number.isSafeInteger(parsedFileSize) ||
-        parsedFileSize <= 0
-      ) {
+      if (!Number.isSafeInteger(parsedFileSize) || parsedFileSize <= 0) {
         return NextResponse.json(
           {
             success: false,
             message: "Invalid file size.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -312,7 +305,7 @@ export async function POST(request: NextRequest) {
             message:
               "Author, subject area, title, call number, edition, publication year, publisher, ISBN, and number of copies are required for books.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -322,99 +315,95 @@ export async function POST(request: NextRequest) {
             success: false,
             message: "Book cover image is required.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
 
     // E-BOOK VALIDATION
-   // E-BOOK VALIDATION
-if (resourceType === "ebook") {
-  if (
-    !isNonEmptyString(title) ||
-    normalizedAuthors.length === 0 ||
-    !isNonEmptyString(subject)
-  ) {
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          "E-Books require a title, at least one author, and a subject.",
-      },
-      { status: 400 }
-    );
-  }
-}
-
-// JOURNAL VALIDATION
-if (resourceType === "journal") {
-  if (
-    !isNonEmptyString(title) ||
-    !isNonEmptyString(author) ||
-    !isNonEmptyString(subject) ||
-    !isNonEmptyString(publisher) ||
-    !isNonEmptyString(volume) ||
-    !isNonEmptyString(issue)
-  ) {
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          "Journal title, author, subject, publisher, volume, and issue are required.",
-      },
-      { status: 400 }
-    );
-  }
-}
-
-// VALIDATE CLOUDINARY PDF
-if (
-  resourceType === "ebook" ||
-  resourceType === "journal"
-) {
-  if (
-    !isNonEmptyString(digitalFile) ||
-    !isNonEmptyString(cloudinaryPublicId) ||
-    !isNonEmptyString(originalFileName) ||
-    !parsedFileSize
-  ) {
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          "Upload the PDF before saving the E-Book or Journal.",
-      },
-      { status: 400 }
-    );
-  }
-
-  try {
-    const pdfUrl = new URL(digitalFile);
-
-    if (
-      pdfUrl.protocol !== "https:" ||
-      pdfUrl.hostname !== "res.cloudinary.com" ||
-      !pdfUrl.pathname.includes("/raw/upload/") ||
-      !pdfUrl.pathname.toLowerCase().endsWith(".pdf")
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Invalid Cloudinary PDF URL.",
-        },
-        { status: 400 }
-      );
+    // E-BOOK VALIDATION
+    if (resourceType === "ebook") {
+      if (
+        !isNonEmptyString(title) ||
+        normalizedAuthors.length === 0 ||
+        !isNonEmptyString(subject)
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "E-Books require a title, at least one author, and a subject.",
+          },
+          { status: 400 },
+        );
+      }
     }
-  } catch {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Invalid PDF URL.",
-      },
-      { status: 400 }
-    );
-  }
-}
+
+    // JOURNAL VALIDATION
+    if (resourceType === "journal") {
+      if (
+        !isNonEmptyString(title) ||
+        !isNonEmptyString(author) ||
+        !isNonEmptyString(subject) ||
+        !isNonEmptyString(publisher) ||
+        !isNonEmptyString(volume) ||
+        !isNonEmptyString(issue)
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Journal title, author, subject, publisher, volume, and issue are required.",
+          },
+          { status: 400 },
+        );
+      }
+    }
+
+    // VALIDATE CLOUDINARY PDF
+    if (resourceType === "ebook" || resourceType === "journal") {
+      if (
+        !isNonEmptyString(digitalFile) ||
+        !isNonEmptyString(cloudinaryPublicId) ||
+        !isNonEmptyString(originalFileName) ||
+        !parsedFileSize
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Upload the PDF before saving the E-Book or Journal.",
+          },
+          { status: 400 },
+        );
+      }
+
+      try {
+        const pdfUrl = new URL(digitalFile);
+
+        if (
+          pdfUrl.protocol !== "https:" ||
+          pdfUrl.hostname !== "res.cloudinary.com" ||
+          !pdfUrl.pathname.includes("/raw/upload/") ||
+          !pdfUrl.pathname.toLowerCase().endsWith(".pdf")
+        ) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Invalid Cloudinary PDF URL.",
+            },
+            { status: 400 },
+          );
+        }
+      } catch {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Invalid PDF URL.",
+          },
+          { status: 400 },
+        );
+      }
+    }
 
     // QUESTION PAPER VALIDATION
     if (resourceType === "question-paper") {
@@ -432,7 +421,7 @@ if (
             message:
               "Course code, course title, semester, session, college, and department are required for question papers.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -442,7 +431,7 @@ if (
             success: false,
             message: "Question paper file is required.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -464,7 +453,7 @@ if (
             message:
               "Author, title, graduation year, college, and department are required for projects.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -474,7 +463,7 @@ if (
             success: false,
             message: "Project file is required.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -493,7 +482,7 @@ if (
             success: false,
             message: "Invalid publication year.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -512,7 +501,7 @@ if (
             success: false,
             message: "Invalid graduation year.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -523,17 +512,14 @@ if (
     if (resourceType === "book") {
       parsedTotalCopies = Number(totalCopies);
 
-      if (
-        !Number.isSafeInteger(parsedTotalCopies) ||
-        parsedTotalCopies < 1
-      ) {
+      if (!Number.isSafeInteger(parsedTotalCopies) || parsedTotalCopies < 1) {
         return NextResponse.json(
           {
             success: false,
             message:
               "The total number of book copies must be a positive integer.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -548,10 +534,9 @@ if (
         return NextResponse.json(
           {
             success: false,
-            message:
-              "A resource with this ISBN already exists.",
+            message: "A resource with this ISBN already exists.",
           },
-          { status: 409 }
+          { status: 409 },
         );
       }
     }
@@ -566,10 +551,9 @@ if (
         return NextResponse.json(
           {
             success: false,
-            message:
-              "A resource with this ISSN already exists.",
+            message: "A resource with this ISSN already exists.",
           },
-          { status: 409 }
+          { status: 409 },
         );
       }
     }
@@ -578,9 +562,7 @@ if (
     const resource = await Resource.create({
       resourceType: validatedResourceType,
 
-      title: isNonEmptyString(title)
-        ? title.trim()
-        : undefined,
+      title: isNonEmptyString(title) ? title.trim() : undefined,
 
       // AUTHORS
       authors: normalizedAuthors,
@@ -591,21 +573,15 @@ if (
           ? author.trim()
           : undefined,
 
-      subject: isNonEmptyString(subject)
-        ? subject.trim()
-        : undefined,
+      subject: isNonEmptyString(subject) ? subject.trim() : undefined,
 
       description: isNonEmptyString(description)
         ? description.trim()
         : undefined,
 
-      callNumber: isNonEmptyString(callNumber)
-        ? callNumber.trim()
-        : undefined,
+      callNumber: isNonEmptyString(callNumber) ? callNumber.trim() : undefined,
 
-      edition: isNonEmptyString(edition)
-        ? edition.trim()
-        : undefined,
+      edition: isNonEmptyString(edition) ? edition.trim() : undefined,
 
       publicationYear:
         publicationYear !== undefined &&
@@ -614,13 +590,9 @@ if (
           ? Number(publicationYear)
           : undefined,
 
-      publisher: isNonEmptyString(publisher)
-        ? publisher.trim()
-        : undefined,
+      publisher: isNonEmptyString(publisher) ? publisher.trim() : undefined,
 
-      isbn: isNonEmptyString(isbn)
-        ? isbn.trim()
-        : undefined,
+      isbn: isNonEmptyString(isbn) ? isbn.trim() : undefined,
 
       // PHYSICAL BOOK COPIES
       totalCopies: parsedTotalCopies,
@@ -628,47 +600,31 @@ if (
       borrowedCopies: 0,
 
       // JOURNAL VOLUME AND ISSUE
-      volume: isNonEmptyString(volume)
-        ? volume.trim()
-        : undefined,
+      volume: isNonEmptyString(volume) ? volume.trim() : undefined,
 
-      issue: isNonEmptyString(issue)
-        ? issue.trim()
-        : undefined,
+      issue: isNonEmptyString(issue) ? issue.trim() : undefined,
 
       volumeNumber: isNonEmptyString(volumeNumber)
         ? volumeNumber.trim()
         : undefined,
 
-      issn: isNonEmptyString(issn)
-        ? issn.trim()
-        : undefined,
+      issn: isNonEmptyString(issn) ? issn.trim() : undefined,
 
       // QUESTION PAPER
-      courseCode: isNonEmptyString(courseCode)
-        ? courseCode.trim()
-        : undefined,
+      courseCode: isNonEmptyString(courseCode) ? courseCode.trim() : undefined,
 
       courseTitle: isNonEmptyString(courseTitle)
         ? courseTitle.trim()
         : undefined,
 
-      semester: isNonEmptyString(semester)
-        ? semester.trim()
-        : undefined,
+      semester: isNonEmptyString(semester) ? semester.trim() : undefined,
 
-      session: isNonEmptyString(session)
-        ? session.trim()
-        : undefined,
+      session: isNonEmptyString(session) ? session.trim() : undefined,
 
       // COLLEGE AND DEPARTMENT
-      college: isNonEmptyString(college)
-        ? college.trim()
-        : undefined,
+      college: isNonEmptyString(college) ? college.trim() : undefined,
 
-      department: isNonEmptyString(department)
-        ? department.trim()
-        : undefined,
+      department: isNonEmptyString(department) ? department.trim() : undefined,
 
       graduationYear:
         graduationYear !== undefined &&
@@ -678,9 +634,7 @@ if (
           : undefined,
 
       // BOOK COVER IMAGE
-      coverImage: isNonEmptyString(coverImage)
-        ? coverImage.trim()
-        : undefined,
+      coverImage: isNonEmptyString(coverImage) ? coverImage.trim() : undefined,
 
       // CLOUDINARY DIGITAL FILE URL
       digitalFile: isNonEmptyString(digitalFile)
@@ -699,7 +653,7 @@ if (
         message: "Resource added successfully.",
         resource,
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error: unknown) {
     console.error("CREATE RESOURCE ERROR:", error);
@@ -713,10 +667,9 @@ if (
       return NextResponse.json(
         {
           success: false,
-          message:
-            "A resource with this ISBN or ISSN already exists.",
+          message: "A resource with this ISBN or ISSN already exists.",
         },
-        { status: 409 }
+        { status: 409 },
       );
     }
 
@@ -725,7 +678,7 @@ if (
         success: false,
         message: "Failed to create resource.",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

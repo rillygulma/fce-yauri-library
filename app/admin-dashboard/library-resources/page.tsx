@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -69,8 +68,9 @@ export default function LibraryResourcesPage() {
   const [activeTab, setActiveTab] = useState<Tab>("all");
   const [availability, setAvailability] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [selectedResource, setSelectedResource] =
-    useState<Resource | null>(null);
+  const [selectedResource, setSelectedResource] = useState<Resource | null>(
+    null,
+  );
 
   // ================= FETCH RESOURCES =================
 
@@ -103,9 +103,7 @@ export default function LibraryResourcesPage() {
 
       const physicalResources = getArray(booksData)
         .filter((item) => {
-          const type = (
-            item.resourceType || item.type || "book"
-          ).toLowerCase();
+          const type = (item.resourceType || item.type || "book").toLowerCase();
 
           return type === "book";
         })
@@ -116,34 +114,21 @@ export default function LibraryResourcesPage() {
 
       const digitalResources = getArray(eResourcesData)
         .map((item) => {
-          const type = (
-            item.resourceType || item.type || ""
-          ).toLowerCase();
+          const type = (item.resourceType || item.type || "").toLowerCase();
 
           return {
             ...item,
             category:
-              type === "journal"
-                ? ("journal" as const)
-                : ("ebook" as const),
+              type === "journal" ? ("journal" as const) : ("ebook" as const),
           };
         })
         .filter((item) => {
-          const type = (
-            item.resourceType || item.type || ""
-          ).toLowerCase();
+          const type = (item.resourceType || item.type || "").toLowerCase();
 
-          return (
-            type === "ebook" ||
-            type === "e-book" ||
-            type === "journal"
-          );
+          return type === "ebook" || type === "e-book" || type === "journal";
         });
 
-      setResources([
-        ...physicalResources,
-        ...digitalResources,
-      ]);
+      setResources([...physicalResources, ...digitalResources]);
     } catch (err) {
       console.error("LIBRARY RESOURCES ERROR:", err);
       setError(
@@ -179,13 +164,9 @@ export default function LibraryResourcesPage() {
 
   const filteredResources = useMemo(() => {
     return resources.filter((resource) => {
-      const matchesTab =
-        activeTab === "all" || resource.category === activeTab;
+      const matchesTab = activeTab === "all" || resource.category === activeTab;
 
-      const author = [
-        resource.author,
-        ...(resource.authors || []),
-      ]
+      const author = [resource.author, ...(resource.authors || [])]
         .filter(Boolean)
         .join(" ");
 
@@ -253,9 +234,165 @@ export default function LibraryResourcesPage() {
 
   // ================= PRINT =================
 
-  const handlePrint = () => {
-    window.print();
-  };
+  // ================= DOWNLOAD E-RESOURCES PDF =================
+
+  
+const handleDownloadList = async () => {
+  try {
+    if (resources.length === 0) {
+      alert("No library resources available to download.");
+      return;
+    }
+
+    const { jsPDF } = await import("jspdf");
+    const autoTable = (await import("jspdf-autotable")).default;
+
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "mm",
+      format: "a4",
+    });
+
+    // Include ALL resources from both APIs
+    const allResources = resources;
+
+    const totalBooks = allResources.filter(
+      (r) => r.category === "book"
+    ).length;
+
+    const totalEbooks = allResources.filter(
+      (r) => r.category === "ebook"
+    ).length;
+
+    const totalJournals = allResources.filter(
+      (r) => r.category === "journal"
+    ).length;
+
+    // HEADER
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(18);
+
+    doc.text("FCE (T), YAURI LIBRARY", 148, 18, {
+      align: "center",
+    });
+
+    doc.setFontSize(13);
+
+    doc.text("COMPLETE LIBRARY RESOURCE CATALOGUE", 148, 27, {
+      align: "center",
+    });
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+
+    doc.text(
+      `Generated: ${new Date().toLocaleDateString("en-NG")}`,
+      14,
+      38
+    );
+
+    doc.text(
+      `Total Resources: ${allResources.length}`,
+      14,
+      45
+    );
+
+    doc.text(`Physical Books: ${totalBooks}`, 90, 45);
+    doc.text(`E-Books: ${totalEbooks}`, 155, 45);
+    doc.text(`Journals: ${totalJournals}`, 220, 45);
+
+    // RESOURCE TABLE
+    autoTable(doc, {
+      startY: 52,
+
+      head: [[
+        "S/N",
+        "Resource Title",
+        "Author",
+        "Category",
+        "Subject",
+        "Publisher",
+        "Year",
+        "Availability",
+      ]],
+
+      body: allResources.map((resource, index) => {
+        const status = resource.status?.toLowerCase();
+
+        const isAvailable =
+          status === "available" ||
+          status === "published" ||
+          (resource.availableCopies ?? 0) > 0;
+
+        return [
+          index + 1,
+          resource.title || "Not specified",
+          getAuthor(resource),
+          getCategoryLabel(resource.category),
+          resource.subject || "Not specified",
+          resource.publisher || "Not specified",
+          resource.publicationYear || "Not specified",
+          isAvailable ? "Available" : "Unavailable",
+        ];
+      }),
+
+      theme: "grid",
+
+      headStyles: {
+        fillColor: [127, 29, 29],
+        textColor: 255,
+        fontStyle: "bold",
+        halign: "center",
+      },
+
+      styles: {
+        fontSize: 8,
+        cellPadding: 3,
+        overflow: "linebreak",
+      },
+
+      columnStyles: {
+        0: { cellWidth: 12 },
+        1: { cellWidth: 55 },
+        2: { cellWidth: 35 },
+        3: { cellWidth: 25 },
+        4: { cellWidth: 35 },
+        5: { cellWidth: 40 },
+        6: { cellWidth: 20 },
+        7: { cellWidth: 30 },
+      },
+
+      margin: {
+        left: 10,
+        right: 10,
+        bottom: 15,
+      },
+
+      didDrawPage: () => {
+        doc.setFontSize(8);
+
+        doc.text(
+          `FCE (T), Yauri Library | Page ${doc.getNumberOfPages()}`,
+          148,
+          202,
+          { align: "center" }
+        );
+      },
+    });
+
+    // DOWNLOAD PDF
+    doc.save(
+      `FCE-Yauri-Library-Catalogue-${new Date()
+        .toISOString()
+        .slice(0, 10)}.pdf`
+    );
+
+  } catch (error) {
+    console.error("PDF DOWNLOAD ERROR:", error);
+    alert("Unable to generate catalogue PDF. Please try again.");
+  }
+};
+
 
   const getCategoryLabel = (category: string) => {
     switch (category) {
@@ -271,12 +408,8 @@ export default function LibraryResourcesPage() {
   };
 
   const getAuthor = (resource: Resource) =>
-    [
-      resource.author,
-      ...(resource.authors || []),
-    ]
-      .filter(Boolean)
-      .join(", ") || "Not specified";
+    [resource.author, ...(resource.authors || [])].filter(Boolean).join(", ") ||
+    "Not specified";
 
   const getFileUrl = (resource: Resource) =>
     resource.digitalFile ||
@@ -286,7 +419,6 @@ export default function LibraryResourcesPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 p-4 sm:p-6 lg:p-8">
-
       {/* HEADER */}
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div>
@@ -312,25 +444,23 @@ export default function LibraryResourcesPage() {
             disabled={loading}
             className="flex items-center gap-2 rounded-xl border bg-white px-4 py-3 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-100 disabled:opacity-50"
           >
-            <RefreshCw
-              className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-            />
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
 
           <button
-            onClick={handlePrint}
-            className="flex items-center gap-2 rounded-xl bg-red-900 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-red-800"
+            onClick={handleDownloadList}
+            disabled={loading}
+            className="flex items-center gap-2 rounded-xl bg-red-900 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Printer className="h-4 w-4" />
-            Print Catalogue
+            <Download className="h-4 w-4" />
+            Download List
           </button>
         </div>
       </div>
 
       {/* STATISTICS */}
       <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3 print:hidden">
-
         <div className="rounded-2xl border bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
@@ -376,9 +506,7 @@ export default function LibraryResourcesPage() {
 
       {/* SEARCH AND FILTER */}
       <div className="mb-6 rounded-2xl border bg-white p-5 shadow-sm print:hidden">
-
         <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-
           <div className="relative w-full lg:max-w-md">
             <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
 
@@ -439,7 +567,6 @@ export default function LibraryResourcesPage() {
 
       {/* RESOURCE TABLE */}
       <div className="overflow-hidden rounded-2xl border bg-white shadow-sm print:hidden">
-
         <div className="flex flex-col gap-2 border-b p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-bold text-gray-900">
@@ -598,8 +725,8 @@ export default function LibraryResourcesPage() {
                 Showing{" "}
                 {filteredResources.length === 0
                   ? 0
-                  : (currentPage - 1) * ITEMS_PER_PAGE + 1}
-                {" "}to{" "}
+                  : (currentPage - 1) * ITEMS_PER_PAGE + 1}{" "}
+                to{" "}
                 {Math.min(
                   currentPage * ITEMS_PER_PAGE,
                   filteredResources.length,
@@ -625,9 +752,7 @@ export default function LibraryResourcesPage() {
                 <button
                   disabled={currentPage === totalPages}
                   onClick={() =>
-                    setCurrentPage((prev) =>
-                      Math.min(totalPages, prev + 1),
-                    )
+                    setCurrentPage((prev) => Math.min(totalPages, prev + 1))
                   }
                   className="rounded-lg border p-2 text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -645,7 +770,9 @@ export default function LibraryResourcesPage() {
           <h1 className="text-2xl font-bold uppercase tracking-wide">
             FCE (T), Yauri Library
           </h1>
-          <p className="mt-1 text-sm font-semibold">Library Resource Catalogue</p>
+          <p className="mt-1 text-sm font-semibold">
+            Library Resource Catalogue
+          </p>
           <p className="mt-1 text-xs text-gray-600">
             Generated: {new Date().toLocaleDateString()}
           </p>
@@ -654,20 +781,27 @@ export default function LibraryResourcesPage() {
         <div className="mb-5 grid grid-cols-3 gap-3">
           <div className="border border-gray-400 p-3 text-center">
             <p className="text-xs font-semibold uppercase">Total Books</p>
-            <p className="mt-1 text-xl font-bold">{stats.books.toLocaleString()}</p>
+            <p className="mt-1 text-xl font-bold">
+              {stats.books.toLocaleString()}
+            </p>
           </div>
           <div className="border border-gray-400 p-3 text-center">
             <p className="text-xs font-semibold uppercase">Total E-Books</p>
-            <p className="mt-1 text-xl font-bold">{stats.ebooks.toLocaleString()}</p>
+            <p className="mt-1 text-xl font-bold">
+              {stats.ebooks.toLocaleString()}
+            </p>
           </div>
           <div className="border border-gray-400 p-3 text-center">
             <p className="text-xs font-semibold uppercase">Total Journals</p>
-            <p className="mt-1 text-xl font-bold">{stats.journals.toLocaleString()}</p>
+            <p className="mt-1 text-xl font-bold">
+              {stats.journals.toLocaleString()}
+            </p>
           </div>
         </div>
 
         <div className="mb-3 text-sm">
-          <strong>Catalogue entries:</strong> {filteredResources.length.toLocaleString()}
+          <strong>Catalogue entries:</strong>{" "}
+          {filteredResources.length.toLocaleString()}
         </div>
 
         <table className="pdf-catalogue-table w-full text-left">
@@ -758,9 +892,7 @@ export default function LibraryResourcesPage() {
                   ["Downloads", selectedResource.downloads],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-xl bg-gray-50 p-4">
-                    <p className="text-xs font-medium text-gray-500">
-                      {label}
-                    </p>
+                    <p className="text-xs font-medium text-gray-500">{label}</p>
                     <p className="mt-1 font-semibold text-gray-900">
                       {value ?? "Not specified"}
                     </p>

@@ -1075,7 +1075,6 @@ export default function OPACPage() {
           />
         </div>
         
-        
         {/* SEARCH */}
 
         <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm sm:p-8">

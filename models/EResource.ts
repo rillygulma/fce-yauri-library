@@ -55,7 +55,7 @@ const EResourceSchema = new Schema(
       min: 1000,
       max: 2100,
     },
-    isbn: {
+    issn: {
       type: String,
       trim: true,
       maxlength: 40,

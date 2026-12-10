@@ -109,7 +109,7 @@ export async function PATCH(
       "department",
       "description",
       "publisher",
-      "isbn",
+      "issn",
       "volume",
       "issue",
     ] as const;

@@ -207,7 +207,9 @@ export default function AdminDashboard() {
           fetch("/api/users", { cache: "no-store" }),
           fetch("/api/borrow-request", { cache: "no-store" }),
           fetch("/api/blog", { cache: "no-store" }),
-          fetch("/api/resources", { cache: "no-store" }),
+          fetch("/api/resources?type=book&limit=1", {
+            cache: "no-store",
+          }),
           fetch("/api/e-resources", { cache: "no-store" }),
         ]);
 
@@ -286,26 +288,8 @@ export default function AdminDashboard() {
         if (resourcesResponse.ok) {
           const resourcesData = await resourcesResponse.json();
 
-          const resources = Array.isArray(resourcesData.resources)
-            ? resourcesData.resources
-            : Array.isArray(resourcesData.data)
-              ? resourcesData.data
-              : Array.isArray(resourcesData)
-                ? resourcesData
-                : [];
-
-          // Count physical books only
-          totalBooks = resources.filter(
-            (resource: { resourceType?: string; type?: string }) => {
-              const type = (
-                resource.resourceType ||
-                resource.type ||
-                "book"
-              ).toLowerCase();
-
-              return type === "book";
-            },
-          ).length;
+          // Get the total number of physical book copies from the API
+          totalBooks = Number(resourcesData.totalBookCopies) || 0;
         }
 
         // ================= E-BOOKS AND JOURNALS =================

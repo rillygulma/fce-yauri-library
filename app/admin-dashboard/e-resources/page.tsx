@@ -33,7 +33,7 @@ type EResource = {
   description: string;
   publisher: string;
   publicationYear?: number;
-  isbn: string;
+  issn: string;
   volume: string;
   issue: string;
   keywords: string[];
@@ -53,7 +53,7 @@ type FormState = {
   description: string;
   publisher: string;
   publicationYear: string;
-  isbn: string;
+  issn: string;
   volume: string;
   issue: string;
   keywords: string;
@@ -69,7 +69,7 @@ const initialForm: FormState = {
   description: "",
   publisher: "",
   publicationYear: "",
-  isbn: "",
+  issn: "",
   volume: "",
   issue: "",
   keywords: "",
@@ -215,7 +215,7 @@ export default function EResourcesAdminPage() {
     body.append("department", form.department);
     body.append("description", form.description);
     body.append("publisher", form.publisher);
-    body.append("isbn", form.isbn);
+    body.append("issn", form.issn);
     body.append("volume", form.volume);
     body.append("issue", form.issue);
     body.append("keywords", form.keywords);
@@ -290,7 +290,7 @@ export default function EResourcesAdminPage() {
       publicationYear: resource.publicationYear
         ? String(resource.publicationYear)
         : "",
-      isbn: resource.isbn || "",
+      issn: resource.issn || "",
       volume: resource.volume || "",
       issue: resource.issue || "",
       keywords: resource.keywords?.join(", ") || "",
@@ -636,16 +636,16 @@ export default function EResourcesAdminPage() {
               />
             </label>
 
-            {/* ISBN */}
+            {/* ISSN */}
             <label className="space-y-2">
-              <span className="text-sm font-medium">ISBN</span>
+              <span className="text-sm font-medium">ISSN</span>
 
               <input
                 maxLength={40}
                 className={inputClass}
-                value={form.isbn}
+                value={form.issn}
                 onChange={(e) =>
-                  updateField("isbn", e.target.value)
+                  updateField("issn", e.target.value)
                 }
               />
             </label>

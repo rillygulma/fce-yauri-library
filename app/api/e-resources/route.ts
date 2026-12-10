@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
       publicationYear: publicationYear
         ? Number(publicationYear)
         : undefined,
-      isbn: String(formData.get("isbn") || ""),
+      issn: String(formData.get("issn") || ""),
       volume: String(formData.get("volume") || ""),
       issue: String(formData.get("issue") || ""),
       keywords,

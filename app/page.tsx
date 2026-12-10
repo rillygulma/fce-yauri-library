@@ -17,6 +17,7 @@ import "swiper/css";
 import "swiper/css/effect-cards";
 
 import Footer from "@/components/Footer";
+import { BookOpen } from "lucide-react";
 
 type Announcement = {
   title: string;
@@ -391,11 +392,20 @@ const HomePage = () => {
                   LIBRARY MANAGEMENT SOFTWARE
                 </p>
 
-                <Link href="/opac">
-                  <button className="rounded-lg bg-black text-4xl text-white transition hover:bg-red-900 mb-6">
-                    OPAC (Online Public Access Catalogue)
-                  </button>
-                </Link>
+                
+<Link
+  href="/opac"
+  className="mb-6 inline-flex items-center justify-center rounded-xl bg-black px-8 py-5 text-center text-lg font-bold text-white shadow-lg transition-all duration-300 hover:-translate-y-1 hover:bg-red-900 hover:shadow-xl sm:text-2xl"
+>
+  <BookOpen className="mr-3 h-6 w-6" />
+  <span>
+    OPAC (Online Public Access Catalogue)
+    <span className="mt-1 block text-sm font-medium text-gray-300">
+      Click to Access Catalogue
+    </span>
+  </span>
+</Link>
+            
                 {/* SEARCH BAR */}
                 <form
                   onSubmit={handleSearch}

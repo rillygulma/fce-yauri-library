@@ -17,35 +17,23 @@ import {
   GraduationCap,
   Image as ImageIcon,
   LoaderCircle,
-  Newspaper,
   Save,
   Upload,
   X,
 } from "lucide-react";
 
-type ResourceType =
-  | "book"
-  | "ebook"
-  | "journal"
-  | "question-paper"
-  | "project";
+type ResourceType = "book" | "question-paper" | "project";
 
 interface FormData {
   author: string;
-  authors: string;
   subject: string;
   title: string;
-  description: string;
   callNumber: string;
   edition: string;
   publicationYear: string;
   publisher: string;
   isbn: string;
   totalCopies: string;
-  volume: string;
-  issue: string;
-  volumeNumber: string;
-  issn: string;
   courseCode: string;
   courseTitle: string;
   semester: string;
@@ -57,20 +45,14 @@ interface FormData {
 
 const initialFormData: FormData = {
   author: "",
-  authors: "",
   subject: "",
   title: "",
-  description: "",
   callNumber: "",
   edition: "",
   publicationYear: "",
   publisher: "",
   isbn: "",
   totalCopies: "1",
-  volume: "",
-  issue: "",
-  volumeNumber: "",
-  issn: "",
   courseCode: "",
   courseTitle: "",
   semester: "",
@@ -295,11 +277,7 @@ export default function AddResourcePage() {
 
       // DOCUMENT UPLOAD
       if (digitalFile) {
-        setStage(
-          resourceType === "journal"
-            ? "Uploading journal PDF..."
-            : "Uploading resource document..."
-        );
+        setStage("Uploading resource document...");
 
         digitalFileUrl = await uploadFile(digitalFile);
       }
@@ -397,9 +375,8 @@ export default function AddResourcePage() {
           </div>
 
           <p className="max-w-2xl text-red-100">
-            Add and organize books, e-books, journals,
-            question papers, and academic projects in
-            your library catalogue.
+            Add and organize physical books, question papers,
+            and academic projects in your library catalogue.
           </p>
         </header>
 
@@ -489,7 +466,7 @@ export default function AddResourcePage() {
                   </p>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 
                   <ResourceTypeCard
                     label="Book"
@@ -498,24 +475,6 @@ export default function AddResourcePage() {
                     active={resourceType === "book"}
                     disabled={loading}
                     onClick={() => handleResourceTypeChange("book")}
-                  />
-
-                  <ResourceTypeCard
-                    label="E-book"
-                    description="Electronic books"
-                    icon={BookOpen}
-                    active={resourceType === "ebook"}
-                    disabled={loading}
-                    onClick={() => handleResourceTypeChange("ebook")}
-                  />
-
-                  <ResourceTypeCard
-                    label="Journal"
-                    description="Academic journals"
-                    icon={Newspaper}
-                    active={resourceType === "journal"}
-                    disabled={loading}
-                    onClick={() => handleResourceTypeChange("journal")}
                   />
 
                   <ResourceTypeCard
@@ -564,128 +523,6 @@ export default function AddResourcePage() {
                     onChange={handleCoverChange}
                     onRemove={removeCover}
                     disabled={loading}
-                  />
-                </>
-              )}
-
-              {/* EBOOK */}
-              {resourceType === "ebook" && (
-                <>
-                  <ResourceSection
-                    icon={BookOpen}
-                    title="E-book Information"
-                    description="Enter the bibliographic details. PDF upload is optional."
-                  >
-                    <Input label="Title" name="title" value={formData.title} onChange={handleChange} required />
-                    <Input label="Author" name="author" value={formData.author} onChange={handleChange} required />
-                    <Input label="Subject Area" name="subject" value={formData.subject} onChange={handleChange} required />
-                    <Input label="Publication Year" name="publicationYear" type="number" min="1000" max={String(new Date().getFullYear() + 1)} value={formData.publicationYear} onChange={handleChange} />
-                    <Input label="Publisher" name="publisher" value={formData.publisher} onChange={handleChange} />
-                    <Input label="ISBN" name="isbn" value={formData.isbn} onChange={handleChange} />
-                  </ResourceSection>
-
-                  <FileUpload
-                    title="Upload E-book PDF (Optional)"
-                    description="You can save the e-book record without uploading a digital file."
-                    file={digitalFile}
-                    inputRef={digitalInputRef}
-                    onChange={handleDigitalFileChange}
-                    disabled={loading}
-                  />
-                </>
-              )}
-
-              {/* JOURNAL - UPDATED */}
-              {resourceType === "journal" && (
-                <>
-                  <ResourceSection
-                    icon={Newspaper}
-                    title="Journal Information"
-                    description="Enter the journal bibliographic information."
-                  >
-                    <Input
-                      label="Journal Title"
-                      name="title"
-                      value={formData.title}
-                      onChange={handleChange}
-                      required
-                    />
-
-                    <Input
-                      label="Author"
-                      name="author"
-                      value={formData.author}
-                      onChange={handleChange}
-                      required
-                    />
-
-                    <Input
-                      label="Subject"
-                      name="subject"
-                      value={formData.subject}
-                      onChange={handleChange}
-                      required
-                    />
-
-                    <Input
-                      label="Department"
-                      name="department"
-                      value={formData.department}
-                      onChange={handleChange}
-                      required
-                    />
-
-                    <Input
-                      label="Publisher"
-                      name="publisher"
-                      value={formData.publisher}
-                      onChange={handleChange}
-                      required
-                    />
-
-                    <Input
-                      label="ISBN (Optional)"
-                      name="isbn"
-                      value={formData.isbn}
-                      onChange={handleChange}
-                    />
-
-                    <Input
-                      label="Volume"
-                      name="volume"
-                      value={formData.volume}
-                      onChange={handleChange}
-                      placeholder="e.g. Volume 1"
-                      required
-                    />
-
-                    <Input
-                      label="Issue"
-                      name="issue"
-                      value={formData.issue}
-                      onChange={handleChange}
-                      placeholder="e.g. Issue 2"
-                      required
-                    />
-
-                    <TextArea
-                      label="Description"
-                      name="description"
-                      value={formData.description}
-                      onChange={handleChange}
-                      required
-                    />
-                  </ResourceSection>
-
-                  <FileUpload
-                    title="Upload Journal PDF"
-                    description="Upload the complete journal PDF. Users will be able to download it from the catalogue."
-                    file={digitalFile}
-                    inputRef={digitalInputRef}
-                    onChange={handleDigitalFileChange}
-                    accept=".pdf,application/pdf"
-                    disabled={loading}
-                    required
                   />
                 </>
               )}
@@ -842,45 +679,6 @@ function validateForm(
     }
   }
 
-  if (type === "ebook") {
-    if (
-      ![data.title, data.author, data.subject].every(
-        (value) => value.trim()
-      )
-    ) {
-      return "E-books require a title, author, and subject.";
-    }
-  }
-
-  // JOURNAL VALIDATION - MATCHES API ROUTE
-  if (type === "journal") {
-    const required = [
-      data.title,
-      data.author,
-      data.subject,
-      data.department,
-      data.description,
-      data.publisher,
-      data.volume,
-      data.issue,
-    ];
-
-    if (required.some((value) => !value.trim())) {
-      return "Complete all required journal fields.";
-    }
-
-    if (!document) {
-      return "Please upload the journal PDF.";
-    }
-
-    if (
-      document.type !== "application/pdf" &&
-      !document.name.toLowerCase().endsWith(".pdf")
-    ) {
-      return "Journal file must be a PDF.";
-    }
-  }
-
   if (type === "question-paper") {
     const required = [
       data.courseCode,
@@ -972,44 +770,6 @@ function createPayload(
     };
   }
 
-  if (type === "ebook") {
-    return {
-      resourceType: type,
-      title: data.title.trim(),
-      authors,
-      subject: data.subject.trim(),
-      ...(data.publicationYear.trim()
-        ? { publicationYear: Number(data.publicationYear) }
-        : {}),
-      ...(data.publisher.trim()
-        ? { publisher: data.publisher.trim() }
-        : {}),
-      ...(data.isbn.trim()
-        ? { isbn: data.isbn.trim() }
-        : {}),
-      ...(digitalFile ? { digitalFile } : {}),
-    };
-  }
-
-  // JOURNAL PAYLOAD - EXACT API FIELD NAMES
-  if (type === "journal") {
-    return {
-      resourceType: type,
-      title: data.title.trim(),
-      author: data.author.trim(),
-      subject: data.subject.trim(),
-      department: data.department.trim(),
-      description: data.description.trim(),
-      publisher: data.publisher.trim(),
-      ...(data.isbn.trim()
-        ? { isbn: data.isbn.trim() }
-        : {}),
-      volume: data.volume.trim(),
-      issue: data.issue.trim(),
-      digitalFile,
-    };
-  }
-
   if (type === "question-paper") {
     return {
       resourceType: type,
@@ -1038,10 +798,6 @@ function resourceLabel(type: ResourceType): string {
   switch (type) {
     case "book":
       return "Book";
-    case "ebook":
-      return "E-book";
-    case "journal":
-      return "Journal";
     case "question-paper":
       return "Question Paper";
     case "project":
@@ -1202,49 +958,6 @@ function Input({
   );
 }
 
-interface TextAreaProps {
-  label: string;
-  name: keyof FormData;
-  value: string;
-  required?: boolean;
-  onChange: (
-    event: ChangeEvent<HTMLTextAreaElement>
-  ) => void;
-}
-
-function TextArea({
-  label,
-  name,
-  value,
-  required = false,
-  onChange,
-}: TextAreaProps) {
-  return (
-    <div className="md:col-span-2">
-      <label
-        htmlFor={`resource-${name}`}
-        className="mb-2 block text-sm font-semibold text-gray-700"
-      >
-        {label}
-        {required && (
-          <span className="ml-1 text-red-600">*</span>
-        )}
-      </label>
-
-      <textarea
-        id={`resource-${name}`}
-        name={name}
-        value={value}
-        onChange={onChange}
-        required={required}
-        rows={5}
-        placeholder="Enter journal description..."
-        className="w-full resize-y rounded-xl border border-gray-300 bg-white px-4 py-3.5 text-sm text-gray-900 shadow-sm outline-none transition placeholder:text-gray-400 focus:border-red-900 focus:ring-4 focus:ring-red-900/10"
-      />
-    </div>
-  );
-}
-
 interface SelectInputProps {
   label: string;
   name: keyof FormData;
@@ -1370,7 +1083,7 @@ function CoverUpload({
 
 interface FileUploadProps {
   title: string;
-  description: string;
+  description?: string;
   file: File | null;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
